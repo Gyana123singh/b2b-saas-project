@@ -1,0 +1,260 @@
+import {
+  formatOrganizationAddress,
+  IndustryType,
+  ITenant,
+  IWhiteLabelBranding,
+  ICustomBrandField,
+} from '@businessos/shared';
+
+export const WEB_BRAND_PRESETS = [
+  { name: 'Oxford Indigo', primary: '#4F46E5', secondary: '#1E293B' },
+  { name: 'Clinical Sky', primary: '#0284C7', secondary: '#0F172A' },
+  { name: 'Broker Emerald', primary: '#059669', secondary: '#064E3B' },
+  { name: 'Commerce Blue', primary: '#2563EB', secondary: '#1E3A8A' },
+  { name: 'Hospitality Amber', primary: '#D97706', secondary: '#78350F' },
+  { name: 'Agency Violet', primary: '#7C3AED', secondary: '#4C1D95' },
+  { name: 'Harvard Crimson', primary: '#BE123C', secondary: '#881337' },
+  { name: 'Executive Slate', primary: '#0F172A', secondary: '#334155' },
+];
+
+const DEFAULTS_BY_INDUSTRY: Record<
+  IndustryType,
+  {
+    primary: string;
+    secondary: string;
+    domainPrefix: string;
+    customerLabel: string;
+    staffLabel: string;
+    workspaceLabel: string;
+  }
+> = {
+  [IndustryType.EDUCATION]: {
+    primary: '#4F46E5',
+    secondary: '#1E293B',
+    domainPrefix: 'school',
+    customerLabel: 'Student',
+    staffLabel: 'Teacher',
+    workspaceLabel: 'School',
+  },
+  [IndustryType.RESIDENTIAL_COLLEGE]: {
+    primary: '#0F766E',
+    secondary: '#0F172A',
+    domainPrefix: 'campus',
+    customerLabel: 'Hosteller',
+    staffLabel: 'Warden & Faculty',
+    workspaceLabel: 'Campus',
+  },
+  [IndustryType.HEALTHCARE]: {
+    primary: '#0284C7',
+    secondary: '#0F172A',
+    domainPrefix: 'care',
+    customerLabel: 'Patient',
+    staffLabel: 'Physician',
+    workspaceLabel: 'Clinic',
+  },
+  [IndustryType.REAL_ESTATE]: {
+    primary: '#059669',
+    secondary: '#064E3B',
+    domainPrefix: 'deals',
+    customerLabel: 'Client',
+    staffLabel: 'Broker',
+    workspaceLabel: 'Brokerage',
+  },
+  [IndustryType.RETAIL_WHOLESALE]: {
+    primary: '#2563EB',
+    secondary: '#1E3A8A',
+    domainPrefix: 'shop',
+    customerLabel: 'Customer',
+    staffLabel: 'Cashier',
+    workspaceLabel: 'Store',
+  },
+  [IndustryType.RESTAURANT_HOTEL]: {
+    primary: '#D97706',
+    secondary: '#78350F',
+    domainPrefix: 'stay',
+    customerLabel: 'Guest',
+    staffLabel: 'Hospitality Staff',
+    workspaceLabel: 'Property',
+  },
+  [IndustryType.SERVICE_AGENCY]: {
+    primary: '#7C3AED',
+    secondary: '#4C1D95',
+    domainPrefix: 'client',
+    customerLabel: 'Client',
+    staffLabel: 'Creative',
+    workspaceLabel: 'Studio',
+  },
+  [IndustryType.CUSTOM]: {
+    primary: '#2563EB',
+    secondary: '#0F172A',
+    domainPrefix: 'app',
+    customerLabel: 'Customer',
+    staffLabel: 'Member',
+    workspaceLabel: 'Workspace',
+  },
+};
+
+const DEFAULT_CUSTOM_FIELDS_BY_INDUSTRY: Partial<Record<IndustryType, ICustomBrandField[]>> = {
+  [IndustryType.RESIDENTIAL_COLLEGE]: [
+    {
+      id: 'wl-aishe',
+      key: 'aishe_code',
+      label: 'AISHE / UGC Code',
+      value: 'C-2026-NALANDA',
+      fieldType: 'badge',
+      visibilityScopes: ['login', 'portal', 'receipt', 'gate_pass', 'email', 'mobile'],
+      sortOrder: 1,
+      isActive: true,
+    },
+    {
+      id: 'wl-warden-desk',
+      key: 'warden_helpline',
+      label: '24x7 Chief Warden Helpline',
+      value: '+91 98001 44550',
+      fieldType: 'text',
+      visibilityScopes: ['login', 'sidebar', 'portal', 'gate_pass', 'mobile'],
+      sortOrder: 2,
+      isActive: true,
+    },
+  ],
+  [IndustryType.EDUCATION]: [
+    {
+      id: 'wl-udise',
+      key: 'affiliation_code',
+      label: 'Board Affiliation No.',
+      value: 'CBSE-2026-8812',
+      fieldType: 'badge',
+      visibilityScopes: ['login', 'portal', 'receipt', 'email', 'mobile'],
+      sortOrder: 1,
+      isActive: true,
+    },
+  ],
+  [IndustryType.HEALTHCARE]: [
+    {
+      id: 'wl-nabh',
+      key: 'nabh_code',
+      label: 'Clinical Reg / NABH',
+      value: 'NABH-CLINIC-9941',
+      fieldType: 'badge',
+      visibilityScopes: ['login', 'portal', 'receipt', 'mobile'],
+      sortOrder: 1,
+      isActive: true,
+    },
+  ],
+};
+
+export function buildDefaultTenantBranding(
+  tenant?: Partial<
+    Pick<ITenant, 'name' | 'slug' | 'industry' | 'logoUrl' | 'customDomain' | 'organizationProfile'>
+  > | null,
+): IWhiteLabelBranding {
+  const industry = (tenant?.industry as IndustryType) || IndustryType.EDUCATION;
+  const cfg = DEFAULTS_BY_INDUSTRY[industry] || DEFAULTS_BY_INDUSTRY[IndustryType.CUSTOM];
+  const name = tenant?.name || 'Beacon Academy & Institute';
+  const slug = tenant?.slug || 'beacon-academy';
+  const cleanDomainHost = `${slug.replace(/-/g, '')}.com`;
+
+  const defaultFields = DEFAULT_CUSTOM_FIELDS_BY_INDUSTRY[industry] || [];
+
+  return {
+    enabled: true,
+    appName: name.slice(0, 28),
+    tagline: `${cfg.workspaceLabel} Self-Service & Operations`,
+    customDomain: tenant?.customDomain || `${cfg.domainPrefix}.${cleanDomainHost}`,
+    domainVerified: true,
+    cnameTarget: 'cname.businessos.io',
+    verificationToken: `bos-verify=${slug}`,
+    sslStatus: 'active',
+    logoUrl: tenant?.logoUrl || '',
+    faviconUrl: tenant?.logoUrl || '',
+    primaryColor: cfg.primary,
+    secondaryColor: cfg.secondary,
+    welcomeHeadline: `Welcome to ${name}`,
+    welcomeDescription: `Sign in to view your personalized ${cfg.workspaceLabel.toLowerCase()} dashboard, schedules, documents, and updates.`,
+    supportEmail: tenant?.organizationProfile?.officialEmail || `support@${cleanDomainHost}`,
+    supportPhone: tenant?.organizationProfile?.supportPhone || '+91 80 4120 8899',
+    legalName: tenant?.organizationProfile?.legalName || name,
+    addressSummary:
+      formatOrganizationAddress(tenant?.organizationProfile?.address) ||
+      `${name} Main Campus & Administrative Block`,
+    footerText: `© ${new Date().getFullYear()} ${name}. Powered securely on custom portal domain.`,
+    terminology: {
+      customerLabel: cfg.customerLabel,
+      staffLabel: cfg.staffLabel,
+      workspaceLabel: cfg.workspaceLabel,
+    },
+    hidePlatformBadge: false,
+    customVisibleFields:
+      tenant?.organizationProfile?.customVisibleFields || defaultFields,
+  };
+}
+
+export function resolveTenantBranding(tenant?: ITenant | null): IWhiteLabelBranding {
+  const defaults = buildDefaultTenantBranding(tenant);
+  const customFields =
+    tenant?.branding?.customVisibleFields ||
+    tenant?.organizationProfile?.customVisibleFields ||
+    defaults.customVisibleFields ||
+    [];
+  const addressSummary =
+    formatOrganizationAddress(tenant?.organizationProfile?.address) ||
+    tenant?.branding?.addressSummary ||
+    defaults.addressSummary;
+
+  if (!tenant?.branding) {
+    return {
+      ...defaults,
+      addressSummary,
+      customVisibleFields: customFields,
+    };
+  }
+
+  const hideAllowed =
+    tenant?.entitlements?.featureFlags?.hidePlatformBadgeAllowed ?? true;
+
+  return {
+    ...defaults,
+    ...tenant.branding,
+    customDomain: tenant.branding.customDomain ?? tenant.customDomain ?? defaults.customDomain,
+    legalName:
+      tenant.branding.legalName || tenant.organizationProfile?.legalName || tenant.name || defaults.legalName,
+    supportPhone:
+      tenant.branding.supportPhone || tenant.organizationProfile?.supportPhone || defaults.supportPhone,
+    addressSummary,
+    hidePlatformBadge: Boolean(tenant.branding.hidePlatformBadge) && hideAllowed,
+    customVisibleFields: customFields,
+    terminology: {
+      ...defaults.terminology,
+      ...(tenant.branding.terminology || {}),
+    },
+  };
+}
+
+function parseHexRgb(hex: string): [number, number, number] | null {
+  const clean = (hex || '').replace('#', '').trim();
+  if (!/^[0-9A-Fa-f]{6}$/.test(clean)) return null;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [r, g, b];
+}
+
+export function getRelativeLuminance(hex: string): number {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return 0.2;
+  const [r, g, b] = rgb.map((ch) => {
+    const s = ch / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+export function getContrastTextColor(hex: string): '#FFFFFF' | '#0F172A' {
+  return getRelativeLuminance(hex) > 0.45 ? '#0F172A' : '#FFFFFF';
+}
+
+export function hexToRgba(hex: string, alpha: number): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) return `rgba(79, 70, 229, ${alpha})`;
+  return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+}

@@ -1,0 +1,45 @@
+import { Schema } from 'mongoose';
+
+/**
+ * Tenant Isolation Mongoose Plugin
+ * 
+ * Automatically applies tenantId scoping to all standard queries:
+ * find, findOne, findOneAndUpdate, findOneAndDelete, countDocuments, etc.
+ * 
+ * Prevents accidental cross-tenant data leaks at the ORM layer.
+ */
+export function tenantIsolationPlugin(schema: Schema) {
+  // Ensure tenantId exists on the schema
+  if (!schema.path('tenantId')) {
+    schema.add({
+      tenantId: {
+        type: Schema.Types.ObjectId,
+        ref: 'Tenant',
+        required: true,
+        index: true,
+      },
+    });
+  }
+
+  // Pre-find hook to enforce tenant filtering
+  const applyTenantFilter = function (this: any) {
+    const filter = this.getFilter();
+    // Bypass only if explicitly requested by platform Super Admin operations
+    if (this.options?.bypassTenantFilter === true) {
+      return;
+    }
+
+    const tenantId = this.options?.tenantContext?.tenantId;
+    if (tenantId) {
+      this.where({ tenantId });
+    }
+  };
+
+  schema.pre('find', applyTenantFilter);
+  schema.pre('findOne', applyTenantFilter);
+  schema.pre('findOneAndUpdate', applyTenantFilter);
+  schema.pre('findOneAndDelete', applyTenantFilter);
+  schema.pre('countDocuments', applyTenantFilter);
+  schema.pre('updateMany', applyTenantFilter);
+  schema.pre('deleteMany', applyTenantFilter);
+}

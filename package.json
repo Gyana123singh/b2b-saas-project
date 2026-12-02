@@ -1,0 +1,21 @@
+{
+  "name": "businessos-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BusinessOS - Multi-Business Modular SaaS Platform",
+  "scripts": {
+    "dev:backend": "pnpm --filter @businessos/backend dev",
+    "dev:frontend": "pnpm --filter @businessos/frontend dev",
+    "build:shared": "pnpm --filter @businessos/shared build",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}
