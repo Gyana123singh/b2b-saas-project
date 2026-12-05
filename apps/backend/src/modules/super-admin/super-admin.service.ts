@@ -564,6 +564,7 @@ export class SuperAdminService {
         settings: {
           plan: targetPlan.name,
           industryBlueprintName: blueprint?.name,
+          ownerInitialPassword: input.ownerPassword,
         },
       });
       createdTenantId = tenant._id;

@@ -87,6 +87,40 @@ export const OrganizationProfileSchema = z.object({
   customVisibleFields: z.array(CustomBrandFieldSchema).max(100).optional(),
 });
 
+export const LoginFeatureCardSchema = z.object({
+  title: z.string().trim().min(1).max(60),
+  description: z.string().trim().min(1).max(160),
+  icon: z.string().trim().max(30).optional(),
+});
+
+export const LoginExperienceConfigSchema = z.object({
+  layout: z.enum(['SPLIT', 'CENTERED', 'GLASS_HERO']).default('SPLIT'),
+  themeMode: z.enum(['LIGHT', 'DARK']).default('LIGHT'),
+  pageBackgroundType: z.enum(['SOLID', 'GRADIENT', 'IMAGE']).default('GRADIENT'),
+  pageBackgroundColor: z.string().trim().regex(hexColorRegex).optional(),
+  pageBackgroundGradient: z.string().trim().max(260).optional(),
+  pageBackgroundImageUrl: z.string().trim().max(250000).optional(),
+  pageBackgroundOverlayOpacity: z.number().min(0).max(90).optional(),
+  cardBackgroundColor: z.string().trim().regex(hexColorRegex).optional(),
+  cardTextColor: z.string().trim().regex(hexColorRegex).optional(),
+  leftPanelTextColor: z.string().trim().regex(hexColorRegex).optional(),
+  badgeText: z.string().trim().max(40).optional(),
+  formPillText: z.string().trim().max(40).optional(),
+  formHeading: z.string().trim().max(100).optional(),
+  formSubtitle: z.string().trim().max(200).optional(),
+  emailPlaceholder: z.string().trim().max(80).optional(),
+  passwordPlaceholder: z.string().trim().max(80).optional(),
+  submitButtonText: z.string().trim().max(40).optional(),
+  footerLeftText: z.string().trim().max(60).optional(),
+  footerRightText: z.string().trim().max(60).optional(),
+  announcementBanner: z.string().trim().max(180).optional(),
+  supportLinkLabel: z.string().trim().max(50).optional(),
+  supportLinkUrl: z.string().trim().max(240).optional(),
+  hidePlatformNavbar: z.boolean().optional(),
+  showFeatureCards: z.boolean().optional(),
+  featureCards: z.array(LoginFeatureCardSchema).max(4).optional(),
+});
+
 export const WhiteLabelBrandingSchema = z.object({
   enabled: z.boolean().default(true),
   appName: z.string().trim().min(2, 'App name must be 2–28 characters').max(28, 'App name max 28 characters'),
@@ -121,6 +155,7 @@ export const WhiteLabelBrandingSchema = z.object({
   }),
   hidePlatformBadge: z.boolean().optional(),
   customVisibleFields: z.array(CustomBrandFieldSchema).max(100).optional(),
+  loginExperience: LoginExperienceConfigSchema.partial().optional(),
 });
 
 export const VerifyCustomDomainSchema = z.object({
@@ -150,6 +185,7 @@ export const SubscriptionFeatureFlagsSchema = z.object({
   customDomainEnabled: z.boolean().default(false),
   hidePlatformBadgeAllowed: z.boolean().default(false),
   customBrandFieldsEnabled: z.boolean().default(true),
+  loginCustomizationEnabled: z.boolean().default(false),
   advancedAnalytics: z.boolean().default(false),
   multiBranchEnabled: z.boolean().default(false),
   apiWebhookAccess: z.boolean().default(false),

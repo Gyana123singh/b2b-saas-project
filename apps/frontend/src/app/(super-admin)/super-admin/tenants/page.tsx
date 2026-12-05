@@ -28,6 +28,9 @@ import {
   UtensilsCrossed,
   Briefcase,
   Eye,
+  EyeOff,
+  Copy,
+  Check,
   KeyRound,
   HardDrive,
   Activity,
@@ -52,6 +55,7 @@ import { useSubscriptionStore } from '@/store/subscription-store';
 import { useIndustryBlueprintStore } from '@/store/industry-blueprint-store';
 import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 import { apiClient } from '@/lib/api-client';
+import { SEEDED_INDUSTRY_ACCOUNTS } from '@/lib/unified-auth';
 
 interface TenantRecord {
   id: string;
@@ -72,6 +76,7 @@ interface TenantRecord {
   owner: {
     name: string;
     email: string;
+    password?: string;
   };
   legalName?: string;
   officialEmail?: string;
@@ -269,7 +274,16 @@ function SuperAdminTenantsInner() {
   const [drawerCycle, setDrawerCycle] = useState<'monthly' | 'annual'>('monthly');
   const [drawerAllowCustomDomain, setDrawerAllowCustomDomain] = useState(true);
   const [drawerAllowHideBadge, setDrawerAllowHideBadge] = useState(true);
+  const [drawerAllowLoginCustomization, setDrawerAllowLoginCustomization] = useState(false);
   const [drawerNotice, setDrawerNotice] = useState<string | null>(null);
+  const [showDrawerPassword, setShowDrawerPassword] = useState(false);
+  const [copiedCredKey, setCopiedCredKey] = useState<string | null>(null);
+
+  const copyCredential = (key: string, value: string) => {
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedCredKey(key);
+    setTimeout(() => setCopiedCredKey(null), 1500);
+  };
 
   // Migration Modal State
   const [migratingTenant, setMigratingTenant] = useState<TenantRecord | null>(null);
@@ -322,6 +336,7 @@ function SuperAdminTenantsInner() {
                   ? `${t.ownerId.firstName || ''} ${t.ownerId.lastName || ''}`.trim()
                   : 'Tenant Owner',
                 email: t.ownerId?.email || t.organizationProfile?.officialEmail || 'admin@tenant.com',
+                password: t.settings?.ownerInitialPassword || t.settings?.ownerPassword,
               },
               legalName: t.organizationProfile?.legalName,
               officialEmail: t.organizationProfile?.officialEmail,
@@ -384,6 +399,15 @@ function SuperAdminTenantsInner() {
             t.organizationProfile?.officialEmail ||
             t.branding?.supportEmail ||
             `owner@${t.slug}.com`,
+          password:
+            t.settings?.ownerInitialPassword ||
+            t.settings?.ownerPassword ||
+            SEEDED_INDUSTRY_ACCOUNTS.find(
+              (a) =>
+                a.tenantId === t.id ||
+                a.email.toLowerCase() ===
+                  (t.settings?.ownerEmail || t.organizationProfile?.officialEmail || '').toLowerCase()
+            )?.defaultPassword,
         },
         legalName: t.organizationProfile?.legalName,
         officialEmail: t.organizationProfile?.officialEmail,
@@ -452,7 +476,14 @@ function SuperAdminTenantsInner() {
         matchedPlan?.featureFlags.hidePlatformBadgeAllowed ??
         false
     );
+    setDrawerAllowLoginCustomization(
+      assigned?.overrides?.featureFlags?.loginCustomizationEnabled ??
+        matchedPlan?.featureFlags.loginCustomizationEnabled ??
+        false
+    );
     setDrawerNotice(null);
+    setShowDrawerPassword(false);
+    setCopiedCredKey(null);
   };
 
   const handleSaveTenantSubscription = async () => {
@@ -465,6 +496,7 @@ function SuperAdminTenantsInner() {
         featureFlags: {
           customDomainEnabled: drawerAllowCustomDomain,
           hidePlatformBadgeAllowed: drawerAllowHideBadge,
+          loginCustomizationEnabled: drawerAllowLoginCustomization,
         },
       },
     });
@@ -877,6 +909,9 @@ function SuperAdminTenantsInner() {
                         if (nextPlan) {
                           setDrawerAllowCustomDomain(nextPlan.featureFlags.customDomainEnabled);
                           setDrawerAllowHideBadge(nextPlan.featureFlags.hidePlatformBadgeAllowed);
+                          setDrawerAllowLoginCustomization(
+                            Boolean(nextPlan.featureFlags.loginCustomizationEnabled)
+                          );
                         }
                       }}
                       className="w-full p-2 rounded-xl bg-slate-900 border border-slate-700 text-white"
@@ -921,6 +956,15 @@ function SuperAdminTenantsInner() {
                     />
                     <span>Allow Hiding Platform Badge (Enterprise White-Label)</span>
                   </label>
+                  <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={drawerAllowLoginCustomization}
+                      onChange={(e) => setDrawerAllowLoginCustomization(e.target.checked)}
+                      className="rounded bg-slate-900 border-slate-700 text-indigo-500"
+                    />
+                    <span>Allow Customizing Login Page (Layout, Colors, Content &amp; Background)</span>
+                  </label>
                 </div>
 
                 <button
@@ -937,6 +981,88 @@ function SuperAdminTenantsInner() {
                   <Globe className="w-3.5 h-3.5" />
                   <span>Add Custom Domain, Address & Branding →</span>
                 </Link>
+              </div>
+
+              {/* COMPANY OWNER LOGIN CREDENTIALS CARD */}
+              <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2.5 text-xs">
+                <div className="font-semibold text-white flex items-center justify-between">
+                  <span className="flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Company Admin Login Credentials</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">{selectedTenant.owner.name}</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 text-[11px]">
+                  <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] text-slate-500 block">Owner Email</span>
+                      <span className="text-slate-200 font-mono truncate block">
+                        {selectedTenant.owner.email}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => copyCredential('owner-email', selectedTenant.owner.email)}
+                      title="Copy Owner Email"
+                      className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition shrink-0 inline-flex items-center gap-1 text-[10px]"
+                    >
+                      {copiedCredKey === 'owner-email' ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span className="text-emerald-400">Copied</span>
+                        </>
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 bg-slate-900 border border-slate-800 rounded-xl px-3 py-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] text-slate-500 block">Password</span>
+                      {selectedTenant.owner.password ? (
+                        <span className="text-slate-200 font-mono truncate block">
+                          {showDrawerPassword ? selectedTenant.owner.password : '••••••••••••'}
+                        </span>
+                      ) : (
+                        <span className="text-slate-500 italic">Not recorded (created before tracking)</span>
+                      )}
+                    </div>
+                    {selectedTenant.owner.password && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setShowDrawerPassword((prev) => !prev)}
+                          title={showDrawerPassword ? 'Hide password' : 'Show password'}
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                        >
+                          {showDrawerPassword ? (
+                            <EyeOff className="w-3.5 h-3.5" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyCredential('owner-password', selectedTenant.owner.password!)
+                          }
+                          title="Copy Company Password"
+                          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition inline-flex items-center gap-1 text-[10px]"
+                        >
+                          {copiedCredKey === 'owner-password' ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span className="text-emerald-400">Copied</span>
+                            </>
+                          ) : (
+                            <Copy className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
 
               {/* COMPANY PROFILE & REGISTRATION CARD */}

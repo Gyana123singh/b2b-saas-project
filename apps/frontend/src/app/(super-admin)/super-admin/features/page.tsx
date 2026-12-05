@@ -52,6 +52,7 @@ export default function SuperAdminFeaturesPage() {
     { key: 'customDomainEnabled', label: 'Custom White-Label Domain' },
     { key: 'hidePlatformBadgeAllowed', label: 'Hide BusinessOS Platform Badge' },
     { key: 'customBrandFieldsEnabled', label: 'Custom Visible Branding Fields' },
+    { key: 'loginCustomizationEnabled', label: 'Dynamic Login Page Customizer' },
     { key: 'multiBranchEnabled', label: 'Multi-Branch / Multi-Campus' },
     { key: 'advancedAnalytics', label: 'Executive Analytics & Exports' },
     { key: 'apiWebhookAccess', label: 'REST API & Event Webhooks' },

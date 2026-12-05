@@ -47,6 +47,11 @@ const FEATURE_META: {
     desc: 'Add extra fields visible on tokens, receipts & login',
   },
   {
+    key: 'loginCustomizationEnabled',
+    label: 'Dynamic Login Page Customizer',
+    desc: 'Allow tenants to customize login layout, colors, copy & background',
+  },
+  {
     key: 'multiBranchEnabled',
     label: 'Multi-Campus / Multi-Branch',
     desc: 'Allow creating additional campuses or branches',

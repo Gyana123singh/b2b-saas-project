@@ -1,7 +1,6 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { useStaffDirectoryStore } from '@/store/staff-directory-store';
@@ -11,12 +10,9 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Eye,
   EyeOff,
   Globe,
-  KeyRound,
   Layers,
   Lock,
   Mail,
@@ -26,20 +22,25 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { getContrastTextColor, hexToRgba, resolveTenantBranding } from '@/lib/white-label';
+import {
+  getContrastTextColor,
+  hexToRgba,
+  resolveLoginExperience,
+  resolveTenantBranding,
+} from '@/lib/white-label';
 import { CustomVisibleFieldsBar } from '@/components/branding/CustomVisibleFieldsBar';
 import { AuthLeftPanel } from '@/components/auth/AuthLeftPanel';
 import { apiClient } from '@/lib/api-client';
 import {
   authenticateLocalIndustryAccount,
   resolvePostLoginRoute,
-  SEEDED_INDUSTRY_ACCOUNTS,
 } from '@/lib/unified-auth';
 
 function LoginInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const domainParam = searchParams.get('domain');
+  const tenantParam = searchParams.get('tenant');
 
   const {
     activeTenant,
@@ -50,7 +51,6 @@ function LoginInner() {
     switchTenantByDomain,
     applyResolvedPublicTenant,
   } = useAuthStore();
-  const staffProfiles = useStaffDirectoryStore((s) => s.profiles);
   const authenticateStaffLogin = useStaffDirectoryStore((s) => s.authenticateStaffLogin);
 
   const [email, setEmail] = useState('');
@@ -60,7 +60,6 @@ function LoginInner() {
   const [submitting, setSubmitting] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
-  const [showSeededHelper, setShowSeededHelper] = useState(false);
   const [seededAdminEmail, setSeededAdminEmail] = useState<string>('superadmin@businessos.io');
 
   useEffect(() => {
@@ -78,6 +77,7 @@ function LoginInner() {
   useEffect(() => {
     const candidate =
       domainParam ||
+      tenantParam ||
       (typeof window !== 'undefined' &&
       window.location.hostname &&
       window.location.hostname !== 'localhost' &&
@@ -100,20 +100,44 @@ function LoginInner() {
           // Standalone frontend mode fallback
         });
     }
-  }, [domainParam, switchTenantByDomain, applyResolvedPublicTenant]);
+  }, [domainParam, tenantParam, switchTenantByDomain, applyResolvedPublicTenant]);
 
   const branding = resolveTenantBranding(activeTenant);
   const useCustom = Boolean(
     branding.enabled &&
       (domainParam ||
+        tenantParam ||
         (typeof window !== 'undefined' &&
           window.location.hostname !== 'localhost' &&
           window.location.hostname !== '127.0.0.1'))
   );
+  const canUseCustomLoginLayout =
+    useCustom &&
+    Boolean(branding.loginExperience) &&
+    (activeTenant?.entitlements?.featureFlags?.loginCustomizationEnabled ?? true);
+  const loginCfg = resolveLoginExperience(canUseCustomLoginLayout ? branding : undefined);
+  const isDarkSurface = loginCfg.themeMode === 'DARK';
   const accentColor = useCustom ? branding.primaryColor : '#2563EB';
   const secondaryColor = useCustom ? branding.secondaryColor : '#0F172A';
   const accentText = getContrastTextColor(accentColor);
   const brandName = useCustom ? branding.appName : 'BusinessOS';
+  const featureIconMap: Record<string, React.ComponentType<{ className?: string }>> = {
+    ShieldCheck,
+    Layers,
+    Globe,
+    Sparkles,
+  };
+  const outerBgStyle: React.CSSProperties | undefined = canUseCustomLoginLayout
+    ? loginCfg.pageBackgroundType === 'IMAGE' && loginCfg.pageBackgroundImageUrl
+      ? {
+          backgroundImage: `linear-gradient(rgba(15, 23, 42, ${(loginCfg.pageBackgroundOverlayOpacity ?? 50) / 100}), rgba(15, 23, 42, ${(loginCfg.pageBackgroundOverlayOpacity ?? 50) / 100})), url(${loginCfg.pageBackgroundImageUrl})`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }
+      : loginCfg.pageBackgroundType === 'GRADIENT'
+        ? { background: loginCfg.pageBackgroundGradient }
+        : { backgroundColor: loginCfg.pageBackgroundColor }
+    : undefined;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -302,7 +326,7 @@ function LoginInner() {
 
       setLoginError(
         backendUnavailable
-          ? 'Backend API (port 5000) is currently offline and this email does not match any seeded workspace account. Start the backend server or use a quick demo account below.'
+          ? 'Backend API (port 5000) is currently offline and this email does not match any configured workspace account.'
           : 'Invalid email or password. Please verify your credentials and try again.'
       );
     } finally {
@@ -310,370 +334,342 @@ function LoginInner() {
     }
   };
 
-  return (
-    <div className="py-8 px-4 sm:px-6 lg:px-8 max-w-6xl mx-auto">
-      <div className="grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden border border-slate-200/80 shadow-2xl shadow-slate-200/60 bg-white">
-        {/* Left Enterprise Unified Showcase Panel */}
-        <AuthLeftPanel
-          backgroundStyle={
-            useCustom
-              ? `linear-gradient(145deg, ${accentColor} 0%, ${secondaryColor} 120%)`
-              : undefined
-          }
+  const formCardContent = (
+    <div
+      style={
+        canUseCustomLoginLayout
+          ? {
+              backgroundColor:
+                loginCfg.layout === 'GLASS_HERO'
+                  ? hexToRgba(loginCfg.cardBackgroundColor, 0.88)
+                  : loginCfg.cardBackgroundColor,
+              color: loginCfg.cardTextColor,
+            }
+          : undefined
+      }
+      className={`${
+        loginCfg.layout === 'CENTERED'
+          ? 'w-full max-w-md mx-auto rounded-3xl border border-slate-200/40 shadow-2xl p-6 sm:p-9 bg-white'
+          : 'lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between bg-white'
+      } ${loginCfg.layout === 'GLASS_HERO' ? 'backdrop-blur-xl' : ''}`}
+    >
+      <div>
+        <div
+          className={`flex items-center justify-between gap-3 pb-5 border-b ${
+            isDarkSurface ? 'border-slate-700/60' : 'border-slate-100'
+          }`}
         >
-          <div className="space-y-6 relative z-10">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <div
-                  style={useCustom ? { backgroundColor: accentColor, color: accentText } : undefined}
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-lg shadow-lg overflow-hidden shrink-0 ${
-                    useCustom ? '' : 'bg-white text-blue-700 ring-1 ring-white/30'
-                  }`}
-                >
-                  {useCustom && branding.logoUrl ? (
-                    <img src={branding.logoUrl} alt={brandName} className="w-full h-full object-cover" />
-                  ) : (
-                    brandName.slice(0, 1).toUpperCase()
-                  )}
-                </div>
-                <div>
-                  <div className="font-extrabold text-base tracking-tight">{brandName}</div>
-                  {useCustom && branding.customDomain ? (
-                    <div className="text-[11px] font-mono text-white/80">https://{branding.customDomain}</div>
-                  ) : (
-                    <div className="text-[11px] font-mono text-white/80">Unified Identity Gateway</div>
-                  )}
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/15 border border-white/25 text-white">
-                <ShieldCheck className="w-3 h-3 text-emerald-300" />
-                Single Sign-In
-              </span>
-            </div>
-
-            <div className="space-y-2.5 pt-2">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-                {useCustom ? branding.tagline : 'One Common Login for Every Role & Industry.'}
-              </h1>
-              <p className="text-xs sm:text-sm text-white/85 leading-relaxed">
-                {useCustom
-                  ? branding.welcomeDescription
-                  : 'Sign in once with your email and password. BusinessOS automatically routes Super Admins, Owners, Principals, Staff, Doctors, Managers, Students, and Parents to their exact isolated workspace.'}
-              </p>
-              {useCustom && (
-                <CustomVisibleFieldsBar
-                  scope="login"
-                  tenant={activeTenant}
-                  dark
-                  compact
-                  className="pt-1"
-                />
-              )}
-            </div>
-
-            {useCustom && (branding.addressSummary || branding.supportEmail || branding.supportPhone) && (
-              <div className="p-3 rounded-2xl bg-white/10 border border-white/20 space-y-1.5 text-[11px] text-white/90">
-                {branding.legalName && (
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-white/80 shrink-0" />
-                    <span>{branding.legalName}</span>
-                  </div>
-                )}
-                {branding.addressSummary && (
-                  <div className="flex items-start gap-1.5 text-white/80">
-                    <MapPin className="w-3.5 h-3.5 text-white/70 shrink-0 mt-0.5" />
-                    <span>{branding.addressSummary}</span>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-3 pt-0.5 text-white/80">
-                  {branding.supportEmail && (
-                    <span className="inline-flex items-center gap-1">
-                      <Mail className="w-3 h-3" />
-                      {branding.supportEmail}
-                    </span>
-                  )}
-                  {branding.supportPhone && (
-                    <span className="inline-flex items-center gap-1">
-                      <Phone className="w-3 h-3" />
-                      {branding.supportPhone}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-3 pt-2">
-              {[
-                {
-                  icon: ShieldCheck,
-                  title: 'Automatic Role & Industry Routing',
-                  desc: 'Your credentials resolve your company, industry blueprint, and role permissions automatically.',
-                },
-                {
-                  icon: Layers,
-                  title: 'All Verticals & Staff Portals',
-                  desc: 'Residential Colleges, Schools, Real Estate, Retail, Healthcare, Hospitality & Agencies.',
-                },
-                {
-                  icon: Globe,
-                  title: 'White-Label Domain Aware',
-                  desc: 'Works seamlessly on custom domains with per-organization theme, logo, and fields.',
-                },
-              ].map((feat) => {
-                const Icon = feat.icon;
-                return (
-                  <div
-                    key={feat.title}
-                    className="flex items-start gap-3 p-3 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-xs"
-                  >
-                    <div
-                      style={useCustom ? { backgroundColor: hexToRgba(accentColor, 0.25) } : undefined}
-                      className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                        useCustom ? '' : 'bg-white/15 border border-white/20'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 text-white" />
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-white">{feat.title}</div>
-                      <div className="text-[11px] text-white/80 leading-snug mt-0.5">{feat.desc}</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          <div
+            className={`inline-flex p-1 rounded-xl border ${
+              isDarkSurface
+                ? 'bg-slate-800/80 border-slate-700/60'
+                : 'bg-slate-100 border-slate-200/70'
+            }`}
+          >
+            <span
+              style={{ backgroundColor: accentColor, color: accentText }}
+              className="px-4 py-1.5 rounded-lg text-xs font-bold shadow-xs"
+            >
+              {loginCfg.formPillText}
+            </span>
           </div>
-
-          <div className="pt-8 mt-8 border-t border-white/20 flex items-center justify-between text-[11px] text-white/80 relative z-10">
-            <span>Unified Credential Auth</span>
-            <span className="font-mono text-emerald-200">● All Portals Connected</span>
-          </div>
-        </AuthLeftPanel>
-
-        {/* Right Single Sign-In Card */}
-        <div className="lg:col-span-7 p-6 sm:p-10 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between gap-3 pb-6 border-b border-slate-100">
-              <div className="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/70">
-                <span
-                  style={{ backgroundColor: accentColor, color: accentText }}
-                  className="px-4 py-1.5 rounded-lg text-xs font-bold shadow-xs"
-                >
-                  Common Sign In
-                </span>
-                <Link
-                  href="/register"
-                  className="px-4 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
-                >
-                  Create Workspace
-                </Link>
-              </div>
-
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-[11px] font-semibold text-slate-600">
-                <KeyRound className="w-3.5 h-3.5 text-slate-500" />
-                Super Admin & All Industries
-              </span>
-            </div>
-
-            <div className="mt-6 mb-6">
-              <h2 className="text-2xl font-black text-slate-900 tracking-tight">Sign in to {brandName}</h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Enter your email and password to access your Super Admin console or industry workspace.
-              </p>
-            </div>
-
-            {statusNotice && (
-              <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>{statusNotice}</span>
-              </div>
-            )}
-
-            {loginError && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
-                <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
-                <span>{loginError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Email Address</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@organization.com"
-                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 text-xs text-slate-900 transition"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700">Password</label>
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 text-xs text-slate-900 transition"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
-                  >
-                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
-                <label
-                  htmlFor="rememberToggle"
-                  className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none"
-                >
-                  <input
-                    type="checkbox"
-                    id="rememberToggle"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                  />
-                  <span>Keep session active</span>
-                </label>
-                <span className="text-[11px] text-slate-400">Role detected automatically</span>
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
+          {loginCfg.layout === 'CENTERED' && (
+            <div className="flex items-center gap-2">
+              <div
                 style={{ backgroundColor: accentColor, color: accentText }}
-                className="w-full py-3 px-4 font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
+                className="w-8 h-8 rounded-xl flex items-center justify-center font-black text-xs overflow-hidden"
               >
-                <span>{submitting ? 'Authenticating...' : 'Sign In'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </form>
+                {useCustom && branding.logoUrl ? (
+                  <img src={branding.logoUrl} alt={brandName} className="w-full h-full object-cover" />
+                ) : (
+                  brandName.slice(0, 1).toUpperCase()
+                )}
+              </div>
+              <span className="text-xs font-extrabold">{brandName}</span>
+            </div>
+          )}
+        </div>
 
-            {/* Collapsible Seeded Accounts Helper for Multi-Industry Testing */}
-            <div className="mt-6 rounded-2xl border border-slate-200/80 bg-slate-50/80 overflow-hidden">
+        {loginCfg.announcementBanner && (
+          <div className="mt-4 px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs font-semibold flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+            <span>{loginCfg.announcementBanner}</span>
+          </div>
+        )}
+
+        <div className="mt-6 mb-6">
+          <h2 className="text-2xl font-black tracking-tight">
+            {loginCfg.formHeading || `Sign in to ${brandName}`}
+          </h2>
+          <p className={`text-xs mt-1 ${isDarkSurface ? 'text-slate-300' : 'text-slate-500'}`}>
+            {canUseCustomLoginLayout
+              ? loginCfg.formSubtitle
+              : 'Enter your email and password to access your Super Admin console or industry workspace.'}
+          </p>
+        </div>
+
+        {statusNotice && (
+          <div className="mb-4 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{statusNotice}</span>
+          </div>
+        )}
+
+        {loginError && (
+          <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+            <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+            <span>{loginError}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold mb-1.5">Email Address</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={loginCfg.emailPlaceholder}
+                className={`w-full pl-10 pr-4 py-2.5 rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 text-xs transition ${
+                  isDarkSurface
+                    ? 'border-slate-700 bg-slate-800/70 text-white placeholder:text-slate-400 focus:bg-slate-800'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-900 focus:bg-white'
+                }`}
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-bold">Password</label>
+            </div>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={loginCfg.passwordPlaceholder}
+                className={`w-full pl-10 pr-10 py-2.5 rounded-xl border focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 text-xs transition ${
+                  isDarkSurface
+                    ? 'border-slate-700 bg-slate-800/70 text-white placeholder:text-slate-400 focus:bg-slate-800'
+                    : 'border-slate-200 bg-slate-50/70 text-slate-900 focus:bg-white'
+                }`}
+              />
               <button
                 type="button"
-                onClick={() => setShowSeededHelper((prev) => !prev)}
-                className="w-full px-4 py-3 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100/70 transition"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
               >
-                <span className="inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Seeded Accounts Reference (All Industries & Super Admin)</span>
-                </span>
-                {showSeededHelper ? (
-                  <ChevronUp className="w-4 h-4 text-slate-400" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-400" />
-                )}
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
-
-              {showSeededHelper && (
-                <div className="px-4 pb-4 pt-1 space-y-3 border-t border-slate-200/70">
-                  <div className="p-2.5 rounded-xl bg-slate-900 text-slate-100 text-[11px] flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-bold text-emerald-400">Super Admin (.env):</span>{' '}
-                      <span className="font-mono">{seededAdminEmail}</span>
-                      <span className="text-slate-400 ml-1.5">(password configured in .env)</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEmail(seededAdminEmail);
-                        setPassword('');
-                        setLoginError(null);
-                        setStatusNotice('Super Admin email prefilled. Enter the password configured in .env.');
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white transition"
-                    >
-                      Use Email
-                    </button>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      <span>Seeded Industry Workspaces</span>
-                      <span className="font-mono">Demo Password: Campus@2026</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {SEEDED_INDUSTRY_ACCOUNTS.map((acct) => (
-                        <button
-                          key={acct.id}
-                          type="button"
-                          onClick={() => {
-                            setEmail(acct.email);
-                            setPassword(acct.defaultPassword);
-                            setLoginError(null);
-                            setStatusNotice(
-                              `Prefilled ${acct.industryLabel} (${acct.email}). Click Sign In above.`
-                            );
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-500 text-[10px] font-semibold text-slate-700 transition"
-                        >
-                          {acct.industryLabel}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {staffProfiles.length > 0 && (
-                    <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Provisioned Staff / Faculty Accounts (Pwd: Campus@2026)
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {staffProfiles.slice(0, 5).map((sp) => (
-                          <button
-                            key={sp.id}
-                            type="button"
-                            onClick={() => {
-                              setEmail(sp.workEmail);
-                              setPassword('Campus@2026');
-                              setLoginError(null);
-                              setStatusNotice(
-                                `Prefilled ${sp.fullName} (${sp.designation}). Click Sign In above.`
-                              );
-                            }}
-                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-teal-500 text-[10px] font-semibold text-slate-700 transition"
-                          >
-                            {sp.workEmail}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500">
-            <span>
-              New organization?{' '}
-              <Link href="/register" className="font-bold text-blue-600 hover:underline">
-                Provision a workspace →
-              </Link>
-            </span>
-            {useCustom && <span className="text-[11px] text-slate-400">{branding.footerText}</span>}
+          <div className="flex items-center justify-between pt-1">
+            <label
+              htmlFor="rememberToggle"
+              className={`inline-flex items-center gap-2 text-xs cursor-pointer select-none ${
+                isDarkSurface ? 'text-slate-300' : 'text-slate-600'
+              }`}
+            >
+              <input
+                type="checkbox"
+                id="rememberToggle"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>Keep session active</span>
+            </label>
+            <span className="text-[11px] opacity-60">Role detected automatically</span>
           </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            style={{ backgroundColor: accentColor, color: accentText }}
+            className="w-full py-3 px-4 font-bold text-xs rounded-xl shadow-md transition flex items-center justify-center gap-2 hover:opacity-95 disabled:opacity-60"
+          >
+            <span>{submitting ? 'Authenticating...' : loginCfg.submitButtonText}</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </form>
+      </div>
+
+      {(useCustom && branding.footerText) || (loginCfg.supportLinkLabel && loginCfg.supportLinkUrl) ? (
+        <div
+          className={`mt-6 pt-4 border-t flex flex-wrap items-center justify-between gap-2 text-[11px] ${
+            isDarkSurface ? 'border-slate-700/60 text-slate-300' : 'border-slate-100 text-slate-500'
+          }`}
+        >
+          <span>{useCustom ? branding.footerText : ''}</span>
+          {loginCfg.supportLinkLabel && loginCfg.supportLinkUrl && (
+            <a
+              href={loginCfg.supportLinkUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold hover:underline"
+              style={{ color: accentColor }}
+            >
+              {loginCfg.supportLinkLabel} →
+            </a>
+          )}
         </div>
+      ) : null}
+    </div>
+  );
+
+  return (
+    <div style={outerBgStyle} className="flex-1 flex items-center py-8 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-6xl w-full mx-auto">
+        {loginCfg.layout === 'CENTERED' && canUseCustomLoginLayout ? (
+          formCardContent
+        ) : (
+          <div
+            className={`grid grid-cols-1 lg:grid-cols-12 rounded-3xl overflow-hidden border shadow-2xl ${
+              loginCfg.layout === 'GLASS_HERO'
+                ? 'border-white/25 bg-transparent backdrop-blur-xl'
+                : 'border-slate-200/80 shadow-slate-200/60 bg-white'
+            }`}
+          >
+            {/* Left Enterprise Unified Showcase Panel */}
+            <AuthLeftPanel
+              backgroundStyle={
+                useCustom
+                  ? `linear-gradient(145deg, ${accentColor} 0%, ${secondaryColor} 120%)`
+                  : undefined
+              }
+            >
+              <div style={{ color: loginCfg.leftPanelTextColor }} className="space-y-6 relative z-10">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div
+                      style={useCustom ? { backgroundColor: accentColor, color: accentText } : undefined}
+                      className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-lg shadow-lg overflow-hidden shrink-0 ${
+                        useCustom ? '' : 'bg-white text-blue-700 ring-1 ring-white/30'
+                      }`}
+                    >
+                      {useCustom && branding.logoUrl ? (
+                        <img src={branding.logoUrl} alt={brandName} className="w-full h-full object-cover" />
+                      ) : (
+                        brandName.slice(0, 1).toUpperCase()
+                      )}
+                    </div>
+                    <div>
+                      <div className="font-extrabold text-base tracking-tight">{brandName}</div>
+                      {useCustom && branding.customDomain ? (
+                        <div className="text-[11px] font-mono opacity-80">https://{branding.customDomain}</div>
+                      ) : (
+                        <div className="text-[11px] font-mono opacity-80">Unified Identity Gateway</div>
+                      )}
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/15 border border-white/25">
+                    <ShieldCheck className="w-3 h-3 text-emerald-300" />
+                    {loginCfg.badgeText}
+                  </span>
+                </div>
+
+                <div className="space-y-2.5 pt-2">
+                  <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
+                    {useCustom ? branding.tagline : 'One Common Login for Every Role & Industry.'}
+                  </h1>
+                  <p className="text-xs sm:text-sm opacity-85 leading-relaxed">
+                    {useCustom
+                      ? branding.welcomeDescription
+                      : 'Sign in once with your email and password. BusinessOS automatically routes Super Admins, Owners, Principals, Staff, Doctors, Managers, Students, and Parents to their exact isolated workspace.'}
+                  </p>
+                  {useCustom && (
+                    <CustomVisibleFieldsBar
+                      scope="login"
+                      tenant={activeTenant}
+                      dark
+                      compact
+                      className="pt-1"
+                    />
+                  )}
+                </div>
+
+                {useCustom && (branding.addressSummary || branding.supportEmail || branding.supportPhone) && (
+                  <div className="p-3 rounded-2xl bg-white/10 border border-white/20 space-y-1.5 text-[11px]">
+                    {branding.legalName && (
+                      <div className="font-bold flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 opacity-80 shrink-0" />
+                        <span>{branding.legalName}</span>
+                      </div>
+                    )}
+                    {branding.addressSummary && (
+                      <div className="flex items-start gap-1.5 opacity-80">
+                        <MapPin className="w-3.5 h-3.5 opacity-70 shrink-0 mt-0.5" />
+                        <span>{branding.addressSummary}</span>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-3 pt-0.5 opacity-80">
+                      {branding.supportEmail && (
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="w-3 h-3" />
+                          {branding.supportEmail}
+                        </span>
+                      )}
+                      {branding.supportPhone && (
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="w-3 h-3" />
+                          {branding.supportPhone}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {loginCfg.showFeatureCards && (
+                  <div className="space-y-3 pt-2">
+                    {loginCfg.featureCards.map((feat) => {
+                      const Icon = featureIconMap[feat.icon || 'ShieldCheck'] || ShieldCheck;
+                      return (
+                        <div
+                          key={feat.title}
+                          className="flex items-start gap-3 p-3 rounded-2xl bg-white/10 border border-white/20 backdrop-blur-xs"
+                        >
+                          <div
+                            style={useCustom ? { backgroundColor: hexToRgba(accentColor, 0.25) } : undefined}
+                            className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                              useCustom ? '' : 'bg-white/15 border border-white/20'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <div className="text-xs font-bold">{feat.title}</div>
+                            <div className="text-[11px] opacity-80 leading-snug mt-0.5">{feat.description}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{ color: loginCfg.leftPanelTextColor }}
+                className="pt-8 mt-8 border-t border-white/20 flex items-center justify-between text-[11px] opacity-85 relative z-10"
+              >
+                <span>{loginCfg.footerLeftText}</span>
+                <span className="font-mono text-emerald-200">● {loginCfg.footerRightText}</span>
+              </div>
+            </AuthLeftPanel>
+
+            {/* Right Single Sign-In Card */}
+            {formCardContent}
+          </div>
+        )}
       </div>
     </div>
   );

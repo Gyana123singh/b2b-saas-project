@@ -26,7 +26,12 @@ export function PublicBrandShell({
   const resolvedBranding = initialResolved?.branding || resolveTenantBranding(activeTenant);
   const useCustomBrand =
     Boolean(initialResolved?.branding?.enabled) ||
-    Boolean(activeTenant?.branding?.enabled && typeof window !== 'undefined' && window.location.search.includes('domain='));
+    Boolean(
+      activeTenant?.branding?.enabled &&
+        typeof window !== 'undefined' &&
+        (window.location.search.includes('domain=') || window.location.search.includes('tenant='))
+    );
+  const hideNavbar = useCustomBrand && Boolean(resolvedBranding.loginExperience?.hidePlatformNavbar);
 
   const brandName = useCustomBrand ? resolvedBranding.appName : 'BusinessOS';
   const accentColor = useCustomBrand ? resolvedBranding.primaryColor : '#2563EB';
@@ -38,8 +43,9 @@ export function PublicBrandShell({
       false);
 
   return (
-    <div className="min-h-screen flex flex-col justify-between bg-slate-50">
-      <header className="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-50">
+    <div className={`min-h-screen flex flex-col justify-between ${hideNavbar ? '' : 'bg-slate-50'}`}>
+      {!hideNavbar && (
+        <header className="border-b border-slate-200 bg-white/80 backdrop-blur sticky top-0 z-50">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <Link href="/" className="flex items-center space-x-2.5">
             <div
@@ -99,9 +105,10 @@ export function PublicBrandShell({
             </Link>
           </div>
         </div>
-      </header>
+        </header>
+      )}
 
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 flex flex-col">{children}</main>
 
       <footer className="border-t border-slate-200 bg-white py-6">
         <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">

@@ -416,6 +416,13 @@ export class TenantService {
       );
     }
 
+    if (input.loginExperience && !entitlements.featureFlags.loginCustomizationEnabled) {
+      throw new ForbiddenError(
+        `Login page customization is not enabled for your workspace (${entitlements.planName}). Ask your Super Admin to grant access.`,
+        { code: 'PLAN_FEATURE_RESTRICTED', featureKey: 'loginCustomizationEnabled' }
+      );
+    }
+
     const customFields = input.customVisibleFields ?? current.organizationProfile?.customVisibleFields ?? [];
     if (input.customVisibleFields) {
       if (!entitlements.featureFlags.customBrandFieldsEnabled && customFields.length > 0) {
@@ -452,6 +459,12 @@ export class TenantService {
       verificationToken,
       hidePlatformBadge: Boolean(input.hidePlatformBadge) && entitlements.featureFlags.hidePlatformBadgeAllowed,
       customVisibleFields: customFields,
+      loginExperience: entitlements.featureFlags.loginCustomizationEnabled
+        ? {
+            ...(current.branding?.loginExperience || {}),
+            ...(input.loginExperience || {}),
+          }
+        : current.branding?.loginExperience,
     };
 
     const nextOrgProfile = {
@@ -610,6 +623,7 @@ export class TenantService {
 
     const entitlements = await PlanEntitlementService.resolveForTenant(tenant);
     const allowHidePlatformBadge = Boolean(entitlements.featureFlags.hidePlatformBadgeAllowed);
+    const allowLoginCustomization = Boolean(entitlements.featureFlags.loginCustomizationEnabled);
     const defaults = buildDefaultBranding(tenant);
 
     const resolvedBranding: IWhiteLabelBranding = {
@@ -625,6 +639,7 @@ export class TenantService {
         formatOrganizationAddress(tenant.organizationProfile?.address),
       hidePlatformBadge:
         Boolean(tenant.branding?.hidePlatformBadge) && allowHidePlatformBadge,
+      loginExperience: allowLoginCustomization ? tenant.branding?.loginExperience : undefined,
     };
 
     // Only expose custom fields marked for public login or portal surfaces
@@ -653,6 +668,7 @@ export class TenantService {
       branding: resolvedBranding,
       customVisibleFields: publicCustomFields,
       allowHidePlatformBadge,
+      allowLoginCustomization,
     };
   }
 }

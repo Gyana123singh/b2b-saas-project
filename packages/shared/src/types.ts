@@ -82,6 +82,44 @@ export interface IWhiteLabelTerminology {
   workspaceLabel: string;
 }
 
+export type LoginLayoutPreset = 'SPLIT' | 'CENTERED' | 'GLASS_HERO';
+export type LoginThemeMode = 'LIGHT' | 'DARK';
+export type LoginPageBgType = 'SOLID' | 'GRADIENT' | 'IMAGE';
+
+export interface ILoginFeatureCard {
+  title: string;
+  description: string;
+  icon?: string;
+}
+
+export interface ILoginExperienceConfig {
+  layout?: LoginLayoutPreset;
+  themeMode?: LoginThemeMode;
+  pageBackgroundType?: LoginPageBgType;
+  pageBackgroundColor?: string;
+  pageBackgroundGradient?: string;
+  pageBackgroundImageUrl?: string;
+  pageBackgroundOverlayOpacity?: number;
+  cardBackgroundColor?: string;
+  cardTextColor?: string;
+  leftPanelTextColor?: string;
+  badgeText?: string;
+  formPillText?: string;
+  formHeading?: string;
+  formSubtitle?: string;
+  emailPlaceholder?: string;
+  passwordPlaceholder?: string;
+  submitButtonText?: string;
+  footerLeftText?: string;
+  footerRightText?: string;
+  announcementBanner?: string;
+  supportLinkLabel?: string;
+  supportLinkUrl?: string;
+  hidePlatformNavbar?: boolean;
+  showFeatureCards?: boolean;
+  featureCards?: ILoginFeatureCard[];
+}
+
 export interface IWhiteLabelBranding {
   enabled: boolean;
   appName: string;
@@ -106,12 +144,14 @@ export interface IWhiteLabelBranding {
   terminology: IWhiteLabelTerminology;
   hidePlatformBadge?: boolean;
   customVisibleFields?: ICustomBrandField[];
+  loginExperience?: ILoginExperienceConfig;
 }
 
 export interface ISubscriptionFeatureFlags {
   customDomainEnabled: boolean;
   hidePlatformBadgeAllowed: boolean;
   customBrandFieldsEnabled: boolean;
+  loginCustomizationEnabled?: boolean;
   advancedAnalytics: boolean;
   multiBranchEnabled: boolean;
   apiWebhookAccess: boolean;
@@ -192,6 +232,7 @@ export interface IPublicTenantResolution {
   branding: IWhiteLabelBranding;
   customVisibleFields: ICustomBrandField[];
   allowHidePlatformBadge?: boolean;
+  allowLoginCustomization?: boolean;
 }
 
 export interface ITenantSecurityPolicy {

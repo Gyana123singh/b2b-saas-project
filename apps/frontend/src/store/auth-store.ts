@@ -334,6 +334,9 @@ export const useAuthStore = create<AuthState>()(
     }),
 
   switchIndustry: (industry: IndustryType) => {
+    if (!get().user?.isPlatformAdmin) {
+      return;
+    }
     const found = get().availableTenants.find((t) => t.tenant.industry === industry);
     if (found) {
       set({
@@ -931,6 +934,7 @@ export const useAuthStore = create<AuthState>()(
         industryBlueprintName: blueprint?.name,
         ownerName: `${input.ownerFirstName} ${input.ownerLastName}`.trim(),
         ownerEmail: input.ownerEmail,
+        ownerInitialPassword: input.ownerPassword,
         isNewlyProvisioned: true,
       },
       createdAt: now,

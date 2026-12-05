@@ -1,10 +1,112 @@
 import {
   formatOrganizationAddress,
+  ILoginExperienceConfig,
   IndustryType,
   ITenant,
   IWhiteLabelBranding,
   ICustomBrandField,
 } from '@businessos/shared';
+
+export const DEFAULT_LOGIN_EXPERIENCE: Required<
+  Pick<
+    ILoginExperienceConfig,
+    | 'layout'
+    | 'themeMode'
+    | 'pageBackgroundType'
+    | 'pageBackgroundColor'
+    | 'pageBackgroundGradient'
+    | 'pageBackgroundImageUrl'
+    | 'pageBackgroundOverlayOpacity'
+    | 'cardBackgroundColor'
+    | 'cardTextColor'
+    | 'leftPanelTextColor'
+    | 'badgeText'
+    | 'formPillText'
+    | 'formHeading'
+    | 'formSubtitle'
+    | 'emailPlaceholder'
+    | 'passwordPlaceholder'
+    | 'submitButtonText'
+    | 'footerLeftText'
+    | 'footerRightText'
+    | 'announcementBanner'
+    | 'supportLinkLabel'
+    | 'supportLinkUrl'
+    | 'hidePlatformNavbar'
+    | 'showFeatureCards'
+    | 'featureCards'
+  >
+> = {
+  layout: 'SPLIT',
+  themeMode: 'LIGHT',
+  pageBackgroundType: 'GRADIENT',
+  pageBackgroundColor: '#F8FAFC',
+  pageBackgroundGradient: 'linear-gradient(135deg, #EEF2FF 0%, #F8FAFC 55%, #E0F2FE 100%)',
+  pageBackgroundImageUrl: '',
+  pageBackgroundOverlayOpacity: 50,
+  cardBackgroundColor: '#FFFFFF',
+  cardTextColor: '#0F172A',
+  leftPanelTextColor: '#FFFFFF',
+  badgeText: 'Single Sign-In',
+  formPillText: 'Common Sign In',
+  formHeading: '',
+  formSubtitle: 'Enter your email and password to access your workspace.',
+  emailPlaceholder: 'you@organization.com',
+  passwordPlaceholder: 'Enter your password',
+  submitButtonText: 'Sign In',
+  footerLeftText: 'Unified Credential Auth',
+  footerRightText: 'All Portals Connected',
+  announcementBanner: '',
+  supportLinkLabel: '',
+  supportLinkUrl: '',
+  hidePlatformNavbar: false,
+  showFeatureCards: true,
+  featureCards: [
+    {
+      title: 'Role & Department Routing',
+      description: 'Your credentials resolve your workspace, role permissions, and portal automatically.',
+      icon: 'ShieldCheck',
+    },
+    {
+      title: 'All Workspaces & Portals',
+      description: 'Unified sign-in for administrators, staff, faculty, students, parents, and clients.',
+      icon: 'Layers',
+    },
+    {
+      title: 'White-Label Domain Aware',
+      description: 'Tailored organization branding, security policies, and custom domain identity.',
+      icon: 'Globe',
+    },
+  ],
+};
+
+export function resolveLoginExperience(
+  branding?: Partial<IWhiteLabelBranding> | null,
+): typeof DEFAULT_LOGIN_EXPERIENCE {
+  const cfg = branding?.loginExperience || {};
+  const isDark = cfg.themeMode === 'DARK';
+  return {
+    ...DEFAULT_LOGIN_EXPERIENCE,
+    ...cfg,
+    pageBackgroundColor:
+      cfg.pageBackgroundColor || (isDark ? '#020617' : DEFAULT_LOGIN_EXPERIENCE.pageBackgroundColor),
+    pageBackgroundGradient:
+      cfg.pageBackgroundGradient ||
+      (isDark
+        ? 'linear-gradient(135deg, #020617 0%, #0F172A 60%, #1E1B4B 100%)'
+        : DEFAULT_LOGIN_EXPERIENCE.pageBackgroundGradient),
+    cardBackgroundColor:
+      cfg.cardBackgroundColor || (isDark ? '#0F172A' : DEFAULT_LOGIN_EXPERIENCE.cardBackgroundColor),
+    cardTextColor:
+      cfg.cardTextColor || (isDark ? '#F8FAFC' : DEFAULT_LOGIN_EXPERIENCE.cardTextColor),
+    leftPanelTextColor:
+      cfg.leftPanelTextColor || DEFAULT_LOGIN_EXPERIENCE.leftPanelTextColor,
+    featureCards:
+      cfg.featureCards && cfg.featureCards.length > 0
+        ? cfg.featureCards
+        : DEFAULT_LOGIN_EXPERIENCE.featureCards,
+  };
+}
 
 export const WEB_BRAND_PRESETS = [
   { name: 'Oxford Indigo', primary: '#4F46E5', secondary: '#1E293B' },
@@ -227,6 +329,7 @@ export function resolveTenantBranding(tenant?: ITenant | null): IWhiteLabelBrand
       ...defaults.terminology,
       ...(tenant.branding.terminology || {}),
     },
+    loginExperience: tenant.branding.loginExperience,
   };
 }
 

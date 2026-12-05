@@ -54,6 +54,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: ISubscriptionPlan[] = [
       customDomainEnabled: false,
       hidePlatformBadgeAllowed: false,
       customBrandFieldsEnabled: true,
+      loginCustomizationEnabled: false,
       advancedAnalytics: false,
       multiBranchEnabled: false,
       apiWebhookAccess: false,
@@ -160,6 +161,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: ISubscriptionPlan[] = [
       customDomainEnabled: true,
       hidePlatformBadgeAllowed: false,
       customBrandFieldsEnabled: true,
+      loginCustomizationEnabled: false,
       advancedAnalytics: true,
       multiBranchEnabled: true,
       apiWebhookAccess: false,
@@ -189,6 +191,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: ISubscriptionPlan[] = [
       customDomainEnabled: true,
       hidePlatformBadgeAllowed: true,
       customBrandFieldsEnabled: true,
+      loginCustomizationEnabled: true,
       advancedAnalytics: true,
       multiBranchEnabled: true,
       apiWebhookAccess: true,
@@ -268,6 +271,11 @@ export function resolveTenantEntitlements(
   const featureFlags: ISubscriptionFeatureFlags = {
     ...matchedPlan.featureFlags,
     ...(overrides?.featureFlags || {}),
+    loginCustomizationEnabled: Boolean(
+      overrides?.featureFlags?.loginCustomizationEnabled ??
+        matchedPlan.featureFlags.loginCustomizationEnabled ??
+        matchedPlan.tier === SubscriptionPlanTier.ENTERPRISE,
+    ),
   };
 
   const quotas: ISubscriptionQuotas = {

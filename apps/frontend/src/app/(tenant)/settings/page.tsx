@@ -43,6 +43,7 @@ import {
 } from '@/lib/white-label';
 import { CustomVisibleFieldsBar } from '@/components/branding/CustomVisibleFieldsBar';
 import { TenantLetterhead } from '@/components/branding/TenantLetterhead';
+import { LoginStudioSection } from '@/components/branding/LoginStudioSection';
 import TimetableSettingsRemindersView from '@/components/timetable/TimetableSettingsRemindersView';
 
 const SCOPE_OPTIONS: { key: CustomBrandFieldScope; label: string }[] = [
@@ -66,7 +67,7 @@ export default function SettingsPage() {
   } = useAuthStore();
   const { plans, hydrate: hydratePlans } = useSubscriptionStore();
 
-  const [tab, setTab] = useState<'WORKSPACE' | 'BRANDING' | 'ACADEMIC_TIMETABLE'>('BRANDING');
+  const [tab, setTab] = useState<'WORKSPACE' | 'BRANDING' | 'LOGIN_PAGE' | 'ACADEMIC_TIMETABLE'>('BRANDING');
   const [branches, setBranches] = useState([
     { id: 'BR-1', name: 'HQ - Main Branch', code: 'HQ', isMain: true, address: 'Ocean Drive, Sector 4' },
     { id: 'BR-2', name: 'West Branch Office', code: 'WST', isMain: false, address: 'Westside Commerce Blvd' },
@@ -171,6 +172,7 @@ export default function SettingsPage() {
   const canCustomDomain = entitlements.featureFlags.customDomainEnabled;
   const canHideBadge = entitlements.featureFlags.hidePlatformBadgeAllowed;
   const canCustomFields = entitlements.featureFlags.customBrandFieldsEnabled;
+  const canCustomizeLogin = Boolean(entitlements.featureFlags.loginCustomizationEnabled);
   const maxCustomFields = entitlements.quotas.maxCustomBrandFields;
 
   const showNotice = (msg: string) => {
@@ -185,6 +187,7 @@ export default function SettingsPage() {
       ...form,
       hidePlatformBadge: canHideBadge ? Boolean(form.hidePlatformBadge) : false,
       customVisibleFields: customFields,
+      loginExperience: canCustomizeLogin ? form.loginExperience : undefined,
     };
     const parsed = WhiteLabelBrandingSchema.safeParse(payload);
     if (!parsed.success) {
@@ -387,6 +390,16 @@ export default function SettingsPage() {
             }`}
           >
             White-Label, Domain & Custom Fields
+          </button>
+          <button
+            onClick={() => setTab('LOGIN_PAGE')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
+              tab === 'LOGIN_PAGE'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            Login Page Studio
           </button>
           <button
             onClick={() => setTab('WORKSPACE')}
@@ -1497,6 +1510,19 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {tab === 'LOGIN_PAGE' && (
+        <LoginStudioSection
+          form={form}
+          setForm={setForm}
+          canCustomizeLogin={canCustomizeLogin}
+          planName={entitlements.planName}
+          tenantSlug={activeTenant?.slug}
+          onSave={handleSaveBranding}
+          copiedKey={copiedKey}
+          onCopy={copyRecord}
+        />
       )}
     </div>
   );
