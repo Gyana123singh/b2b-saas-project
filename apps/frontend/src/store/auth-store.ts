@@ -829,11 +829,18 @@ export const useAuthStore = create<AuthState>()(
           ownerId = res.data.data.owner?.id || ownerId;
         }
       } catch (err: any) {
-        const msg =
-          err?.response?.data?.error?.message ||
-          err?.response?.data?.message ||
-          'Backend rejected organization provisioning.';
-        return { ok: false, error: msg };
+        const status = err?.response?.status;
+        const code = err?.response?.data?.error?.code;
+        const isDbOfflineOrNetwork =
+          !err?.response || status === 503 || code === 'DB_OFFLINE';
+
+        if (!isDbOfflineOrNetwork) {
+          const msg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            'Backend rejected organization provisioning.';
+          return { ok: false, error: msg };
+        }
       }
     }
 

@@ -38,7 +38,28 @@ export function errorHandler(
     return;
   }
 
-  // 4. Fallback Internal Server Error
+  // 4. Mongoose Validation / Cast Errors
+  if (err.name === 'ValidationError' || err.name === 'CastError') {
+    sendError(res, err.message || 'Invalid database payload', 400, 'VALIDATION_ERROR');
+    return;
+  }
+
+  // 5. MongoDB Connectivity / Buffering Errors
+  if (
+    err.name === 'MongoServerSelectionError' ||
+    err.name === 'MongoNetworkError' ||
+    (err.name === 'MongooseError' && /buffering timed out|not connected/i.test(err.message || ''))
+  ) {
+    sendError(
+      res,
+      'Database is currently offline; unable to complete request.',
+      503,
+      'DB_OFFLINE'
+    );
+    return;
+  }
+
+  // 6. Fallback Internal Server Error
   console.error('[Unhandled Error]', err);
   sendError(
     res,

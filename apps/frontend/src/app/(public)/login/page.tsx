@@ -129,42 +129,10 @@ function LoginInner() {
     setSubmitting(true);
 
     try {
-      // 1. Primary authentication via Backend API (authenticates Super Admin from DB/.env AND all industry users)
-      let apiHandled = false;
-      try {
-        const res = await apiClient.post('/auth/login', {
-          email: normalizedEmail,
-          password,
-        });
-        if (res.data?.success && res.data.data?.user) {
-          const session = res.data.data;
-          setSession({
-            user: session.user,
-            tokens: session.tokens,
-            activeTenant: session.activeTenant,
-            activeMembership: session.activeMembership,
-            availableTenants: session.availableTenants,
-          });
-          const dest = resolvePostLoginRoute(
-            session.user,
-            session.activeTenant,
-            session.activeMembership
-          );
-          router.push(dest);
-          return;
-        }
-        apiHandled = true;
-      } catch (err: any) {
-        const status = err?.response?.status;
-        if (status === 401 || status === 403 || status === 400) {
-          // If MongoDB is live and explicitly rejected credentials, still check .env Super Admin & local seeded staff
-          // only when DB isn't authoritative for those demo records. Let Super Admin .env & local checks run below.
-          apiHandled = false;
-        }
-      }
+      const isSeededSuperAdmin = normalizedEmail === seededAdminEmail.toLowerCase();
 
-      if (!apiHandled) {
-        // 2. Super Admin verification against .env (via server route so password never leaks to client JS)
+      // 1. Direct Super Admin verification against .env (avoids unnecessary backend 503 when port 5000 is offline)
+      if (isSeededSuperAdmin) {
         try {
           const saRes = await fetch('/api/auth/super-admin', {
             method: 'POST',
@@ -185,113 +153,158 @@ function LoginInner() {
               router.push('/super-admin/dashboard');
               return;
             }
-          } else if (saRes.status === 401 && normalizedEmail === seededAdminEmail.toLowerCase()) {
+          } else if (saRes.status === 401) {
             setLoginError('Invalid password for Super Admin account.');
             return;
           }
         } catch {
-          // Continue to local directory verification
-        }
-
-        // 3. Provisioned Staff / Faculty / Hostel / Finance directory authentication
-        const staffAuth = authenticateStaffLogin(normalizedEmail, password);
-        if (staffAuth.matched) {
-          if (!staffAuth.ok || !staffAuth.profile) {
-            setLoginError(staffAuth.error || 'Invalid password for staff account.');
-            return;
-          }
-          const prof = staffAuth.profile;
-          const tenantPair =
-            availableTenants.find((t) => t.tenant.id === prof.tenantId) ||
-            availableTenants.find((t) => t.tenant.id === activeTenant?.id) ||
-            availableTenants[0];
-          const targetTenant = tenantPair?.tenant || activeTenant || undefined;
-          const industryKey = (targetTenant?.industry as IndustryType) || IndustryType.RESIDENTIAL_COLLEGE;
-          const roleDef = (INDUSTRY_ROLES[industryKey] || []).find((r) => r.id === prof.previewRoleId);
-
-          setSession({
-            user: {
-              id: prof.userId,
-              email: prof.workEmail,
-              firstName: prof.firstName,
-              lastName: prof.lastName,
-              phone: prof.phone,
-              isPlatformAdmin: false,
-              isActive: prof.accountStatus === 'ACTIVE',
-              mustChangePassword: prof.mustChangePassword,
-              createdAt: prof.createdAt,
-              updatedAt: prof.updatedAt,
-            },
-            activeTenant: targetTenant,
-            activeMembership: {
-              id: `mem-${prof.id}`,
-              tenantId: targetTenant?.id || prof.tenantId,
-              userId: prof.userId,
-              role: prof.baseRole,
-              branchIds: [prof.branchId],
-              title: prof.designation,
-              isActive: true,
-              joinedAt: prof.createdAt,
-            },
-            previewRoleId: prof.previewRoleId,
-          });
-          setUserRole(prof.baseRole, prof.designation, prof.previewRoleId);
-          router.push(roleDef?.href || '/dashboard');
-          return;
-        }
-
-        // 4. All Industries Seeded Owners / Portals & Self-Registered Workspaces
-        const indAuth = authenticateLocalIndustryAccount(normalizedEmail, password);
-        if (indAuth.matched) {
-          if (!indAuth.ok || !indAuth.account) {
-            setLoginError(indAuth.error || 'Invalid credentials.');
-            return;
-          }
-          const acct = indAuth.account;
-          const tenantPair =
-            acct.tenant
-              ? { tenant: acct.tenant, membership: acct.membership! }
-              : availableTenants.find((t) => t.tenant.id === acct.tenantId) ||
-                availableTenants.find((t) => t.tenant.industry === acct.industry) ||
-                availableTenants[0];
-
-          const targetTenant = tenantPair.tenant;
-          const membership = acct.membership || {
-            id: `mem-${acct.id}`,
-            tenantId: targetTenant.id,
-            userId: acct.id,
-            role: acct.baseRole,
-            branchIds: ['HQ-01'],
-            title: acct.designation,
-            isActive: true,
-            joinedAt: new Date().toISOString(),
-          };
-          const loggedInUser = {
-            id: acct.id,
-            email: acct.email,
-            firstName: acct.firstName,
-            lastName: acct.lastName,
-            isPlatformAdmin: false,
-            isActive: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-
-          setSession({
-            user: loggedInUser,
-            activeTenant: targetTenant,
-            activeMembership: membership,
-            previewRoleId: acct.previewRoleId,
-          });
-          setUserRole(acct.baseRole, acct.designation, acct.previewRoleId);
-          router.push(
-            resolvePostLoginRoute(loggedInUser, targetTenant, membership, acct.previewRoleId)
-          );
-          return;
+          // Fallback to backend DB check below
         }
       }
 
-      setLoginError('Invalid email or password. Please verify your credentials and try again.');
+      // 2. Check provisioned Staff & Local Industry accounts BEFORE hitting backend if offline-seeded
+      const staffPreCheck = authenticateStaffLogin(normalizedEmail, password);
+      const indPreCheck = authenticateLocalIndustryAccount(normalizedEmail, password);
+      const hasLocalDemoSeed = staffPreCheck.matched || indPreCheck.matched;
+
+      // 3. Primary authentication via Backend API (for DB-registered users or when backend is up)
+      let backendUnavailable = false;
+      if (!hasLocalDemoSeed) {
+        try {
+          const res = await apiClient.post('/auth/login', {
+            email: normalizedEmail,
+            password,
+          });
+          if (res.data?.success && res.data.data?.user) {
+            const session = res.data.data;
+            setSession({
+              user: session.user,
+              tokens: session.tokens,
+              activeTenant: session.activeTenant,
+              activeMembership: session.activeMembership,
+              availableTenants: session.availableTenants,
+            });
+            const dest = resolvePostLoginRoute(
+              session.user,
+              session.activeTenant,
+              session.activeMembership
+            );
+            router.push(dest);
+            return;
+          }
+        } catch (err: any) {
+          const status = err?.response?.status;
+          if (!status || status >= 500) {
+            backendUnavailable = true;
+          } else if (status === 401 || status === 403) {
+            setLoginError(err?.response?.data?.message || 'Invalid email or password.');
+            return;
+          }
+        }
+      }
+
+      // 4. Provisioned Staff / Faculty / Hostel / Finance directory authentication
+      const staffAuth = staffPreCheck;
+      if (staffAuth.matched) {
+        if (!staffAuth.ok || !staffAuth.profile) {
+          setLoginError(staffAuth.error || 'Invalid password for staff account.');
+          return;
+        }
+        const prof = staffAuth.profile;
+        const tenantPair =
+          availableTenants.find((t) => t.tenant.id === prof.tenantId) ||
+          availableTenants.find((t) => t.tenant.id === activeTenant?.id) ||
+          availableTenants[0];
+        const targetTenant = tenantPair?.tenant || activeTenant || undefined;
+        const industryKey = (targetTenant?.industry as IndustryType) || IndustryType.RESIDENTIAL_COLLEGE;
+        const roleDef = (INDUSTRY_ROLES[industryKey] || []).find((r) => r.id === prof.previewRoleId);
+
+        setSession({
+          user: {
+            id: prof.userId,
+            email: prof.workEmail,
+            firstName: prof.firstName,
+            lastName: prof.lastName,
+            phone: prof.phone,
+            isPlatformAdmin: false,
+            isActive: prof.accountStatus === 'ACTIVE',
+            mustChangePassword: prof.mustChangePassword,
+            createdAt: prof.createdAt,
+            updatedAt: prof.updatedAt,
+          },
+          activeTenant: targetTenant,
+          activeMembership: {
+            id: `mem-${prof.id}`,
+            tenantId: targetTenant?.id || prof.tenantId,
+            userId: prof.userId,
+            role: prof.baseRole,
+            branchIds: [prof.branchId],
+            title: prof.designation,
+            isActive: true,
+            joinedAt: prof.createdAt,
+          },
+          previewRoleId: prof.previewRoleId,
+        });
+        setUserRole(prof.baseRole, prof.designation, prof.previewRoleId);
+        router.push(roleDef?.href || '/dashboard');
+        return;
+      }
+
+      // 5. All Industries Seeded Owners / Portals & Self-Registered Workspaces
+      const indAuth = indPreCheck;
+      if (indAuth.matched) {
+        if (!indAuth.ok || !indAuth.account) {
+          setLoginError(indAuth.error || 'Invalid credentials.');
+          return;
+        }
+        const acct = indAuth.account;
+        const tenantPair =
+          acct.tenant
+            ? { tenant: acct.tenant, membership: acct.membership! }
+            : availableTenants.find((t) => t.tenant.id === acct.tenantId) ||
+              availableTenants.find((t) => t.tenant.industry === acct.industry) ||
+              availableTenants[0];
+
+        const targetTenant = tenantPair.tenant;
+        const membership = acct.membership || {
+          id: `mem-${acct.id}`,
+          tenantId: targetTenant.id,
+          userId: acct.id,
+          role: acct.baseRole,
+          branchIds: ['HQ-01'],
+          title: acct.designation,
+          isActive: true,
+          joinedAt: new Date().toISOString(),
+        };
+        const loggedInUser = {
+          id: acct.id,
+          email: acct.email,
+          firstName: acct.firstName,
+          lastName: acct.lastName,
+          isPlatformAdmin: false,
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        };
+
+        setSession({
+          user: loggedInUser,
+          activeTenant: targetTenant,
+          activeMembership: membership,
+          previewRoleId: acct.previewRoleId,
+        });
+        setUserRole(acct.baseRole, acct.designation, acct.previewRoleId);
+        router.push(
+          resolvePostLoginRoute(loggedInUser, targetTenant, membership, acct.previewRoleId)
+        );
+        return;
+      }
+
+      setLoginError(
+        backendUnavailable
+          ? 'Backend API (port 5000) is currently offline and this email does not match any seeded workspace account. Start the backend server or use a quick demo account below.'
+          : 'Invalid email or password. Please verify your credentials and try again.'
+      );
     } finally {
       setSubmitting(false);
     }

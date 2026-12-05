@@ -1,12 +1,26 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { SuperAdminController } from './super-admin.controller';
 import { authGuard } from '../../common/guards/auth.guard';
 import { superAdminGuard } from '../../common/guards/super-admin.guard';
+import { AppError } from '../../common/errors/app-error';
 
 const router = Router();
 
 // Completely protected by Auth and Super Admin Guard
 router.use(authGuard, superAdminGuard);
+router.use((_req, _res, next) => {
+  if (mongoose.connection.readyState !== 1) {
+    return next(
+      new AppError(
+        'Database is currently offline; unable to complete super-admin request.',
+        503,
+        'DB_OFFLINE'
+      )
+    );
+  }
+  next();
+});
 
 router.get('/dashboard', SuperAdminController.getDashboardStats);
 router.get('/tenants', SuperAdminController.listTenants);

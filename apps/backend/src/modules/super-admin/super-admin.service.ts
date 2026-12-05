@@ -446,7 +446,12 @@ export class SuperAdminService {
       plans.find((p) => p.code.toUpperCase() === input.planCode.toUpperCase()) ||
       plans[0];
 
+    if (!targetPlan) {
+      throw new ValidationError('No active subscription plan available for provisioning.');
+    }
+
     let owner = await UserModel.findOne({ email: input.ownerEmail.toLowerCase() });
+    let createdOwner = false;
     if (!owner) {
       const passwordHash = await bcrypt.hash(input.ownerPassword, env.PASSWORD_SALT_ROUNDS);
       owner = await UserModel.create({
@@ -459,6 +464,7 @@ export class SuperAdminService {
         mustChangePassword: true,
         isActive: true,
       });
+      createdOwner = true;
     }
 
     const customBrandFields =
@@ -503,139 +509,156 @@ export class SuperAdminService {
         ? ['dashboard', 'portal', 'settings', 'employees', 'billing', 'reports']
         : targetPlan.allowedModules;
 
-    const tenant = await TenantModel.create({
-      name: input.name,
-      slug: cleanSlug,
-      industry: input.industry,
-      industryBlueprintCode: input.industryBlueprintCode?.toUpperCase(),
-      ownerId: owner._id,
-      status: TenantStatus.ACTIVE,
-      logoUrl: input.logoUrl,
-      ...(cleanDomain ? { customDomain: cleanDomain } : {}),
-      website: input.website,
-      taxIdentifier: input.taxIdentifier,
-      currency: input.currency,
-      timezone: input.timezone,
-      enabledModules,
-      branding: initialBranding,
-      organizationProfile: {
-        legalName: input.legalName || input.name,
-        officialEmail: input.officialEmail,
-        supportPhone: input.supportPhone,
-        address: input.address,
-        registrationCode: input.taxIdentifier,
-        affiliationCode: input.affiliationCode,
-        signatoryName: input.signatoryName,
-        signatoryTitle: input.signatoryTitle,
-        customVisibleFields: customBrandFields,
-      },
-      subscription: {
-        planId: targetPlan.id,
-        planCode: targetPlan.code,
-        planName: targetPlan.name,
-        tier: targetPlan.tier,
-        status: input.subscriptionStatus,
-        billingCycle: input.billingCycle,
-        currentPeriodStart: new Date().toISOString(),
-        overrides:
-          input.allowCustomDomainOverride !== undefined ||
-          input.allowHideBadgeOverride !== undefined
-            ? {
-                featureFlags: {
-                  ...(input.allowCustomDomainOverride !== undefined
-                    ? { customDomainEnabled: input.allowCustomDomainOverride }
-                    : {}),
-                  ...(input.allowHideBadgeOverride !== undefined
-                    ? { hidePlatformBadgeAllowed: input.allowHideBadgeOverride }
-                    : {}),
-                },
-              }
-            : undefined,
-      },
-      securityPolicy: input.securityPolicy,
-      settings: {
-        plan: targetPlan.name,
-        industryBlueprintName: blueprint?.name,
-      },
-    });
+    let createdTenantId: mongoose.Types.ObjectId | null = null;
+    try {
+      const tenant = await TenantModel.create({
+        name: input.name,
+        slug: cleanSlug,
+        industry: input.industry,
+        industryBlueprintCode: input.industryBlueprintCode?.toUpperCase(),
+        ownerId: owner._id,
+        status: TenantStatus.ACTIVE,
+        logoUrl: input.logoUrl,
+        ...(cleanDomain ? { customDomain: cleanDomain } : {}),
+        website: input.website,
+        taxIdentifier: input.taxIdentifier,
+        currency: input.currency,
+        timezone: input.timezone,
+        enabledModules,
+        branding: initialBranding,
+        organizationProfile: {
+          legalName: input.legalName || input.name,
+          officialEmail: input.officialEmail,
+          supportPhone: input.supportPhone,
+          address: input.address,
+          registrationCode: input.taxIdentifier,
+          affiliationCode: input.affiliationCode,
+          signatoryName: input.signatoryName,
+          signatoryTitle: input.signatoryTitle,
+          customVisibleFields: customBrandFields,
+        },
+        subscription: {
+          planId: targetPlan.id,
+          planCode: targetPlan.code,
+          planName: targetPlan.name,
+          tier: targetPlan.tier,
+          status: input.subscriptionStatus,
+          billingCycle: input.billingCycle,
+          currentPeriodStart: new Date().toISOString(),
+          overrides:
+            input.allowCustomDomainOverride !== undefined ||
+            input.allowHideBadgeOverride !== undefined
+              ? {
+                  featureFlags: {
+                    ...(input.allowCustomDomainOverride !== undefined
+                      ? { customDomainEnabled: input.allowCustomDomainOverride }
+                      : {}),
+                    ...(input.allowHideBadgeOverride !== undefined
+                      ? { hidePlatformBadgeAllowed: input.allowHideBadgeOverride }
+                      : {}),
+                  },
+                }
+              : undefined,
+        },
+        securityPolicy: input.securityPolicy,
+        settings: {
+          plan: targetPlan.name,
+          industryBlueprintName: blueprint?.name,
+        },
+      });
+      createdTenantId = tenant._id;
 
-    const mainBranch = await BranchModel.create({
-      tenantId: tenant._id,
-      name: input.branchName || 'Main Headquarters',
-      code: (input.branchCode || 'HQ').toUpperCase(),
-      isMainBranch: true,
-      address: input.address?.line1
-        ? {
-            line1: input.address.line1,
-            line2: input.address.line2,
-            city: input.address.city || '',
-            state: input.address.state || '',
-            country: input.address.country || '',
-            postalCode: input.address.postalCode || '',
-          }
-        : undefined,
-      phone: input.supportPhone,
-      email: input.officialEmail,
-      isActive: true,
-    });
+      const mainBranch = await BranchModel.create({
+        tenantId: tenant._id,
+        name: input.branchName || 'Main Headquarters',
+        code: (input.branchCode || 'HQ').toUpperCase(),
+        isMainBranch: true,
+        address: input.address?.line1
+          ? {
+              line1: input.address.line1,
+              line2: input.address.line2,
+              city: input.address.city || '',
+              state: input.address.state || '',
+              country: input.address.country || '',
+              postalCode: input.address.postalCode || '',
+            }
+          : undefined,
+        phone: input.supportPhone,
+        email: input.officialEmail,
+        isActive: true,
+      });
 
-    await TenantMembershipModel.create({
-      tenantId: tenant._id,
-      userId: owner._id,
-      role: UserRole.TENANT_OWNER,
-      branchIds: [mainBranch._id],
-      title: input.signatoryTitle || 'Organization Owner',
-      isActive: true,
-    });
+      await TenantMembershipModel.create({
+        tenantId: tenant._id,
+        userId: owner._id,
+        role: UserRole.TENANT_OWNER,
+        branchIds: [mainBranch._id],
+        title: input.signatoryTitle || 'Organization Owner',
+        isActive: true,
+      });
 
-    if (blueprint?.entitySchemaFields?.length) {
-      await CustomFieldModel.insertMany(
-        blueprint.entitySchemaFields.map((sf: any, idx: number) => ({
-          tenantId: tenant._id,
-          module: blueprint.modules?.[0]?.key || 'core',
-          entityName: sf.entityName,
-          name: sf.name,
-          fieldKey: sf.fieldKey,
-          fieldType: sf.fieldType,
-          validation: {
-            required: Boolean(sf.required),
-            ...(sf.options ? { options: sf.options.map((o: string) => ({ label: o, value: o })) } : {}),
-          },
-          order: idx + 1,
-          isVisible: true,
-          isFilterable: true,
-        }))
-      );
-    }
+      if (blueprint?.entitySchemaFields?.length) {
+        await CustomFieldModel.insertMany(
+          blueprint.entitySchemaFields.map((sf: any, idx: number) => ({
+            tenantId: tenant._id,
+            module: blueprint.modules?.[0]?.key || 'core',
+            entityName: sf.entityName,
+            name: sf.name,
+            fieldKey: sf.fieldKey,
+            fieldType: sf.fieldType,
+            validation: {
+              required: Boolean(sf.required),
+              ...(sf.options ? { options: sf.options.map((o: string) => ({ label: o, value: o })) } : {}),
+            },
+            order: idx + 1,
+            isVisible: true,
+            isFilterable: true,
+          }))
+        );
+      }
 
-    await OutboxService.recordEvent({
-      tenantId: tenant._id.toString(),
-      eventType: 'tenant.provisioned_by_super_admin',
-      routingKey: 'tenant.registered',
-      payload: {
+      await OutboxService.recordEvent({
         tenantId: tenant._id.toString(),
-        name: tenant.name,
-        slug: tenant.slug,
-        industry: tenant.industry,
-        industryBlueprintCode: tenant.industryBlueprintCode,
-        ownerEmail: owner.email,
-        planCode: targetPlan.code,
-      },
-    });
+        eventType: 'tenant.provisioned_by_super_admin',
+        routingKey: 'tenant.registered',
+        payload: {
+          tenantId: tenant._id.toString(),
+          name: tenant.name,
+          slug: tenant.slug,
+          industry: tenant.industry,
+          industryBlueprintCode: tenant.industryBlueprintCode,
+          ownerEmail: owner.email,
+          planCode: targetPlan.code,
+        },
+      });
 
-    const entitlements = await PlanEntitlementService.resolveForTenant(tenant);
-    return {
-      ...tenant.toObject(),
-      id: tenant._id.toString(),
-      entitlements,
-      mainBranch: { id: mainBranch._id.toString(), name: mainBranch.name, code: mainBranch.code },
-      owner: {
-        id: owner._id.toString(),
-        firstName: owner.firstName,
-        lastName: owner.lastName,
-        email: owner.email,
-      },
-    };
+      const entitlements = await PlanEntitlementService.resolveForTenant(tenant);
+      return {
+        ...tenant.toObject(),
+        id: tenant._id.toString(),
+        entitlements,
+        mainBranch: { id: mainBranch._id.toString(), name: mainBranch.name, code: mainBranch.code },
+        owner: {
+          id: owner._id.toString(),
+          firstName: owner.firstName,
+          lastName: owner.lastName,
+          email: owner.email,
+        },
+      };
+    } catch (error) {
+      if (createdTenantId) {
+        await Promise.allSettled([
+          CustomFieldModel.deleteMany({ tenantId: createdTenantId }),
+          TenantMembershipModel.deleteMany({ tenantId: createdTenantId }),
+          BranchModel.deleteMany({ tenantId: createdTenantId }),
+          TenantModel.deleteOne({ _id: createdTenantId }),
+        ]);
+      }
+      if (createdOwner && owner?._id) {
+        await UserModel.deleteOne({ _id: owner._id }).catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   private static syncSuperAdminEnvFile(updates: {
