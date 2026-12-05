@@ -55,7 +55,7 @@ import { useSubscriptionStore } from '@/store/subscription-store';
 import { useIndustryBlueprintStore } from '@/store/industry-blueprint-store';
 import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 import { apiClient } from '@/lib/api-client';
-import { SEEDED_INDUSTRY_ACCOUNTS } from '@/lib/unified-auth';
+import { getLocalAccountPassword, SEEDED_INDUSTRY_ACCOUNTS } from '@/lib/unified-auth';
 
 interface TenantRecord {
   id: string;
@@ -252,7 +252,13 @@ function SuperAdminTenantsInner() {
   const queryCreate = searchParams.get('create');
   const queryCreated = searchParams.get('created');
 
-  const { switchIndustry, availableTenants, tokens, hydrateBranding } = useAuthStore();
+  const {
+    switchIndustry,
+    availableTenants,
+    tokens,
+    hydrateBranding,
+    setTenantOwnerPassword,
+  } = useAuthStore();
   const { plans, tenantAssignments, hydrate: hydratePlans, assignTenantSubscription } =
     useSubscriptionStore();
   const { customIndustries: blueprints, hydrate: hydrateBlueprints } = useIndustryBlueprintStore();
@@ -277,6 +283,9 @@ function SuperAdminTenantsInner() {
   const [drawerAllowLoginCustomization, setDrawerAllowLoginCustomization] = useState(false);
   const [drawerNotice, setDrawerNotice] = useState<string | null>(null);
   const [showDrawerPassword, setShowDrawerPassword] = useState(false);
+  const [revealedRowPasswords, setRevealedRowPasswords] = useState<Record<string, boolean>>({});
+  const [editingRowPasswordId, setEditingRowPasswordId] = useState<string | null>(null);
+  const [rowPasswordDraft, setRowPasswordDraft] = useState('');
   const [copiedCredKey, setCopiedCredKey] = useState<string | null>(null);
 
   const copyCredential = (key: string, value: string) => {
@@ -336,7 +345,12 @@ function SuperAdminTenantsInner() {
                   ? `${t.ownerId.firstName || ''} ${t.ownerId.lastName || ''}`.trim()
                   : 'Tenant Owner',
                 email: t.ownerId?.email || t.organizationProfile?.officialEmail || 'admin@tenant.com',
-                password: t.settings?.ownerInitialPassword || t.settings?.ownerPassword,
+                password:
+                  t.settings?.ownerInitialPassword ||
+                  t.settings?.ownerPassword ||
+                  getLocalAccountPassword(
+                    t.ownerId?.email || t.organizationProfile?.officialEmail
+                  ),
               },
               legalName: t.organizationProfile?.legalName,
               officialEmail: t.organizationProfile?.officialEmail,
@@ -402,6 +416,9 @@ function SuperAdminTenantsInner() {
           password:
             t.settings?.ownerInitialPassword ||
             t.settings?.ownerPassword ||
+            getLocalAccountPassword(
+              t.settings?.ownerEmail || t.organizationProfile?.officialEmail || t.branding?.supportEmail
+            ) ||
             SEEDED_INDUSTRY_ACCOUNTS.find(
               (a) =>
                 a.tenantId === t.id ||
@@ -732,8 +749,119 @@ function SuperAdminTenantsInner() {
                                 {t.slug}
                               </span>
                             </div>
-                            <div className="text-xs text-slate-400 mt-0.5">
-                              Owner: {t.owner.name} ({t.owner.email})
+                            <div className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <span>
+                                Owner: {t.owner.name} ({t.owner.email})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => copyCredential(`row-email-${t.id}`, t.owner.email)}
+                                title="Copy Owner Email"
+                                className="p-0.5 rounded text-slate-400 hover:text-white transition inline-flex items-center"
+                              >
+                                {copiedCredKey === `row-email-${t.id}` ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                            </div>
+                            <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                              <span>Password:</span>
+                              {editingRowPasswordId === t.id ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <input
+                                    type="text"
+                                    value={rowPasswordDraft}
+                                    onChange={(e) => setRowPasswordDraft(e.target.value)}
+                                    placeholder="Min 8 chars"
+                                    className="px-2 py-0.5 rounded bg-slate-950 border border-slate-700 text-slate-100 font-mono text-[11px] w-32 focus:outline-none focus:border-indigo-500"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (rowPasswordDraft.trim().length < 6) return;
+                                      setTenantOwnerPassword(
+                                        t.id,
+                                        t.owner.email,
+                                        rowPasswordDraft.trim()
+                                      );
+                                      setRevealedRowPasswords((prev) => ({
+                                        ...prev,
+                                        [t.id]: true,
+                                      }));
+                                      setEditingRowPasswordId(null);
+                                      setRowPasswordDraft('');
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold"
+                                  >
+                                    Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingRowPasswordId(null);
+                                      setRowPasswordDraft('');
+                                    }}
+                                    className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px]"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : t.owner.password ? (
+                                <>
+                                  <span className="font-mono text-slate-200">
+                                    {revealedRowPasswords[t.id] ? t.owner.password : '••••••••'}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedRowPasswords((prev) => ({
+                                        ...prev,
+                                        [t.id]: !prev[t.id],
+                                      }))
+                                    }
+                                    title={
+                                      revealedRowPasswords[t.id] ? 'Hide password' : 'Show password'
+                                    }
+                                    className="p-0.5 rounded text-slate-400 hover:text-white transition"
+                                  >
+                                    {revealedRowPasswords[t.id] ? (
+                                      <EyeOff className="w-3 h-3" />
+                                    ) : (
+                                      <Eye className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      copyCredential(`row-pass-${t.id}`, t.owner.password!)
+                                    }
+                                    title="Copy Password"
+                                    className="p-0.5 rounded text-slate-400 hover:text-white transition inline-flex items-center gap-1"
+                                  >
+                                    {copiedCredKey === `row-pass-${t.id}` ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-emerald-400" />
+                                        <span className="text-[10px] text-emerald-400">Copied</span>
+                                      </>
+                                    ) : (
+                                      <Copy className="w-3 h-3" />
+                                    )}
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingRowPasswordId(t.id);
+                                    setRowPasswordDraft('');
+                                  }}
+                                  className="text-[10px] font-semibold text-indigo-400 hover:text-indigo-300 underline"
+                                >
+                                  Not recorded — Set new password
+                                </button>
+                              )}
                             </div>
                             {t.customDomain && (
                               <div className="inline-flex items-center gap-1 mt-1 text-[10px] font-mono text-emerald-400">

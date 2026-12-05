@@ -193,6 +193,17 @@ function writeLocalAccounts(items: StoredLocalCredentialAccount[]): void {
   }
 }
 
+export function getLocalAccountPassword(email?: string): string | undefined {
+  const clean = (email || '').trim().toLowerCase();
+  if (!clean) return undefined;
+  const localMatch = readLocalAccounts().find((a) => a.email === clean);
+  if (localMatch?.tenant?.settings?.ownerInitialPassword) {
+    return localMatch.tenant.settings.ownerInitialPassword;
+  }
+  const seededMatch = SEEDED_INDUSTRY_ACCOUNTS.find((a) => a.email.toLowerCase() === clean);
+  return seededMatch?.defaultPassword;
+}
+
 export function registerLocalAccountCredential(params: {
   email: string;
   password: string;

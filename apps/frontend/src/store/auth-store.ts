@@ -147,6 +147,7 @@ interface AuthState {
     input: z.infer<typeof CreateSuperAdminTenantSchema>,
     blueprint?: ICustomIndustryBlueprint | null
   ) => Promise<{ ok: boolean; error?: string; tenant?: ITenant }>;
+  setTenantOwnerPassword: (tenantId: string, ownerEmail: string, password: string) => void;
   resetTenantBranding: () => void;
   switchTenantByDomain: (domainOrSlug: string) => ITenant | null;
   applyResolvedPublicTenant: (resolved: IPublicTenantResolution) => void;
@@ -979,6 +980,65 @@ export const useAuthStore = create<AuthState>()(
     }));
 
     return { ok: true, tenant: newTenant };
+  },
+
+  setTenantOwnerPassword: (tenantId, ownerEmail, password) => {
+    const cleanPassword = password.trim();
+    if (!cleanPassword) return;
+    let targetPair: { tenant: ITenant; membership: ITenantMembership } | null = null;
+
+    set((state) => ({
+      availableTenants: state.availableTenants.map((pair) => {
+        if (pair.tenant.id !== tenantId) return pair;
+        const updatedTenant: ITenant = {
+          ...pair.tenant,
+          settings: {
+            ...(pair.tenant.settings || {}),
+            ownerInitialPassword: cleanPassword,
+            ownerEmail: pair.tenant.settings?.ownerEmail || ownerEmail,
+          },
+          updatedAt: new Date().toISOString(),
+        };
+        targetPair = { tenant: updatedTenant, membership: pair.membership };
+        return targetPair;
+      }),
+    }));
+
+    const customStored = readJsonStorage<{ tenant: ITenant; membership: ITenantMembership }[]>(
+      CUSTOM_TENANTS_STORAGE_KEY,
+      []
+    );
+    const updatedStored = customStored.map((pair) =>
+      pair.tenant.id === tenantId
+        ? {
+            ...pair,
+            tenant: {
+              ...pair.tenant,
+              settings: {
+                ...(pair.tenant.settings || {}),
+                ownerInitialPassword: cleanPassword,
+                ownerEmail: pair.tenant.settings?.ownerEmail || ownerEmail,
+              },
+              updatedAt: new Date().toISOString(),
+            },
+          }
+        : pair
+    );
+    writeJsonStorage(CUSTOM_TENANTS_STORAGE_KEY, updatedStored);
+
+    if (targetPair) {
+      const pairRef = targetPair as { tenant: ITenant; membership: ITenantMembership };
+      const fullName = (pairRef.tenant.settings?.ownerName || 'Workspace Owner').trim();
+      const [firstName, ...rest] = fullName.split(/\s+/);
+      registerLocalAccountCredential({
+        email: ownerEmail,
+        password: cleanPassword,
+        firstName: firstName || 'Workspace',
+        lastName: rest.join(' ') || 'Owner',
+        tenant: pairRef.tenant,
+        membership: pairRef.membership,
+      });
+    }
   },
 
   resetTenantBranding: () => {

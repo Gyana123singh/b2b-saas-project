@@ -165,6 +165,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
           { label: 'Parent & Staff Circulars', href: '/parent-communication', icon: MessageSquare },
           { label: 'Institutional Analytics', href: '/reports', icon: BarChart3 },
           { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'School Settings', href: '/settings', icon: Settings },
           { label: 'Interactive Demonstration Scenarios', href: '/scenarios', icon: Sparkles, badge: 'DEMO' },
         ],
       },
@@ -252,6 +253,13 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
           { label: 'Staff & Class Attendance', href: '/attendance', icon: CalendarCheck, badge: 'PRO' },
           { label: 'My HR & Payslips (Self)', href: '/my-hr', icon: UserCheck },
           { label: 'Examinations & Results', href: '/examinations', icon: Award },
+        ],
+      },
+      {
+        group: 'CONFIGURATION',
+        items: [
+          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Campus Settings', href: '/settings', icon: Settings },
         ],
       },
     ],
