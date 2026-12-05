@@ -26,24 +26,43 @@ import { useTimetableStore } from '@/store/timetable-store';
 import { useExaminationStore } from '@/store/examination-store';
 import { useSeatingPlannerStore } from '@/store/seating-planner-store';
 import { useFinanceStore } from '@/store/finance-store';
+import { useAuthStore } from '@/store/auth-store';
+import { usePagarBookStore } from '@/store/pagarbook-store';
 import {
   filterResultsForStudentOrParent,
   filterStudentOwnSeating,
   filterVisibleTimetablesForViewer,
   formatMoney,
   formatTimeDisplay,
+  IndustryType,
 } from '@businessos/shared';
 
 export default function StudentPortalPage() {
-  const [activeTab, setActiveTab] = useState<'today' | 'hostel' | 'fees' | 'courses' | 'assignments' | 'exam' | 'portfolio'>('today');
+  const { activeTenant } = useAuthStore();
+  const isResidential = (activeTenant?.industry as IndustryType) === IndustryType.RESIDENTIAL_COLLEGE;
+  const [activeTab, setActiveTab] = useState<'today' | 'attendance' | 'hostel' | 'fees' | 'courses' | 'assignments' | 'exam' | 'portfolio'>('today');
   const { students, leaveRequests, gatePasses, submitLeaveRequest } = useWebCampusStore();
+  const {
+    studentAttendance,
+    studentLeaves,
+    getStudentAttendanceSummary,
+    submitStudentLeaveApplication,
+  } = usePagarBookStore();
   const { timetables, visibilitySettings, generalSettings } = useTimetableStore();
   const { examinations, seatingAllocations, results: allExamResults } = useExaminationStore();
   const { plans: physicalPlans, allocations: physicalAllocations, settings: seatingSettings } = useSeatingPlannerStore();
   const { accounts: finAccounts, invoices: finInvoices, payments: finPayments } = useFinanceStore();
   const [selectedDay, setSelectedDay] = useState('MON');
   const me = students[0];
-  const studentId = me?.id ?? 'cstu-1';
+  const studentId = isResidential ? (me?.id ?? 'cstu-1') : 'stu-101';
+  const myAttendanceSummary = getStudentAttendanceSummary(studentId);
+  const myAttendanceEntries = studentAttendance.filter((a) => a.studentId === studentId).slice(0, 20);
+  const myAcademicLeaves = studentLeaves.filter((l) => l.studentId === studentId);
+  const [stuLeaveFrom, setStuLeaveFrom] = useState('2026-12-09');
+  const [stuLeaveTo, setStuLeaveTo] = useState('2026-12-09');
+  const [stuLeaveType, setStuLeaveType] = useState<'MEDICAL' | 'FAMILY_EVENT' | 'COMPETITION' | 'CASUAL'>('CASUAL');
+  const [stuLeaveReason, setStuLeaveReason] = useState('');
+  const [stuLeaveOk, setStuLeaveOk] = useState(false);
   const myFeeAccount = finAccounts.find((a) => a.studentId === studentId);
   const myInvoices = finInvoices.filter((i) => i.studentId === studentId && i.status !== 'CANCELLED');
   const myReceipts = finPayments.filter((p) => p.studentId === studentId && p.status === 'SUCCESSFUL');
@@ -115,16 +134,24 @@ export default function StudentPortalPage() {
         </div>
 
         <div className="flex items-center space-x-2">
-          <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-100">
-            Attendance: 96.5% Good Standing
-          </span>
+          <button
+            onClick={() => setActiveTab('attendance')}
+            className={`text-xs font-bold px-3 py-1.5 rounded-xl border transition ${
+              myAttendanceSummary.isShortAttendance
+                ? 'text-rose-700 bg-rose-50 border-rose-200'
+                : 'text-emerald-600 bg-emerald-50 border-emerald-100'
+            }`}
+          >
+            Attendance: {myAttendanceSummary.attendancePct}% {myAttendanceSummary.isShortAttendance ? '(Low <75%)' : 'Good Standing'}
+          </button>
         </div>
       </div>
 
       {/* NAVIGATION TABS */}
-      <div className="flex items-center space-x-2 border-b border-line pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line pb-2">
         {[
           { id: 'today', label: "Today's Classes & Live", icon: Clock },
+          { id: 'attendance', label: 'My Attendance & Leaves', icon: Calendar },
           { id: 'hostel', label: 'Hostel & QR Gate Pass', icon: BedDouble },
           { id: 'fees', label: 'Fees, Receipts & Clearance', icon: FileText },
           { id: 'courses', label: 'My Courses & Syllabus', icon: BookOpen },
@@ -630,6 +657,159 @@ export default function StudentPortalPage() {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB: MY ATTENDANCE & LEAVES */}
+      {activeTab === 'attendance' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <div className="text-[11px] uppercase font-bold text-ink-muted">Overall %</div>
+              <div className={`text-2xl font-bold mt-1 ${myAttendanceSummary.isShortAttendance ? 'text-rose-600' : 'text-emerald-600'}`}>
+                {myAttendanceSummary.attendancePct}%
+              </div>
+              <div className="text-[11px] text-ink-muted">{myAttendanceSummary.totalSessions} Sessions</div>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <div className="text-[11px] uppercase font-bold text-emerald-700">Present</div>
+              <div className="text-2xl font-bold text-emerald-600 mt-1">{myAttendanceSummary.presentCount}</div>
+              <div className="text-[11px] text-ink-muted">On Time</div>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <div className="text-[11px] uppercase font-bold text-amber-700">Late / HD</div>
+              <div className="text-2xl font-bold text-amber-600 mt-1">
+                {myAttendanceSummary.lateCount} / {myAttendanceSummary.halfDayCount}
+              </div>
+              <div className="text-[11px] text-ink-muted">Tardy / Half</div>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <div className="text-[11px] uppercase font-bold text-sky-700">Excused</div>
+              <div className="text-2xl font-bold text-sky-600 mt-1">{myAttendanceSummary.excusedCount}</div>
+              <div className="text-[11px] text-ink-muted">Approved Leave</div>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <div className="text-[11px] uppercase font-bold text-rose-700">Absent</div>
+              <div className="text-2xl font-bold text-rose-600 mt-1">{myAttendanceSummary.absentCount}</div>
+              <div className="text-[11px] text-ink-muted">Missed Classes</div>
+            </div>
+          </div>
+
+          {myAttendanceSummary.isShortAttendance && (
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Your attendance is currently below the 75% institutional eligibility threshold. Meet your Class Teacher immediately.</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-ink-primary uppercase tracking-wider">Subject-Wise Attendance Breakdown</h3>
+              <div className="space-y-3">
+                {myAttendanceSummary.subjectBreakdown.map((sb) => (
+                  <div key={sb.subject} className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span className="text-ink-primary">{sb.subject}</span>
+                      <span className="font-mono text-primary">
+                        {sb.attendancePct}% ({sb.present + sb.late + sb.excused}/{sb.totalSessions})
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-surface-subtle rounded-full overflow-hidden">
+                      <div
+                        style={{ width: `${Math.min(100, sb.attendancePct)}%` }}
+                        className={`h-full ${sb.attendancePct < 75 ? 'bg-rose-500' : 'bg-emerald-500'}`}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-ink-primary uppercase tracking-wider">Apply for Academic / Medical Leave</h3>
+              {stuLeaveOk && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                  Leave request submitted to Class Teacher for review.
+                </div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                <input type="date" value={stuLeaveFrom} onChange={(e) => setStuLeaveFrom(e.target.value)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-mono" />
+                <input type="date" value={stuLeaveTo} onChange={(e) => setStuLeaveTo(e.target.value)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-mono" />
+                <select value={stuLeaveType} onChange={(e) => setStuLeaveType(e.target.value as any)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-semibold">
+                  <option value="CASUAL">Casual</option>
+                  <option value="MEDICAL">Medical</option>
+                  <option value="COMPETITION">Competition / Sports</option>
+                  <option value="FAMILY_EVENT">Family Event</option>
+                </select>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={stuLeaveReason}
+                  onChange={(e) => setStuLeaveReason(e.target.value)}
+                  placeholder="Reason for absence..."
+                  className="flex-1 px-3 py-2 rounded-xl border border-line bg-surface-subtle"
+                />
+                <button
+                  onClick={() => {
+                    if (!stuLeaveReason.trim()) return;
+                    submitStudentLeaveApplication({
+                      studentId,
+                      studentName: isResidential ? (me?.name || 'Aarav Sharma') : 'Aria Montgomery',
+                      rollNo: isResidential ? (me?.rollNo || 'SCI-24-001') : '10-A-01',
+                      cohort: isResidential ? `${me?.year || 'XI'} ${me?.stream || 'SCIENCE'}` : 'Grade 10 - Section A',
+                      submittedByRole: 'STUDENT',
+                      submittedByName: isResidential ? (me?.name || 'Aarav Sharma') : 'Aria Montgomery',
+                      fromDate: stuLeaveFrom,
+                      toDate: stuLeaveTo,
+                      leaveType: stuLeaveType,
+                      reason: stuLeaveReason.trim(),
+                    });
+                    setStuLeaveReason('');
+                    setStuLeaveOk(true);
+                    setTimeout(() => setStuLeaveOk(false), 3000);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-primary text-white font-bold"
+                >
+                  Submit
+                </button>
+              </div>
+              {myAcademicLeaves.length > 0 && (
+                <div className="pt-2 border-t border-line space-y-1.5">
+                  {myAcademicLeaves.map((lv) => (
+                    <div key={lv.id} className="flex items-center justify-between p-2 rounded-xl bg-surface-subtle">
+                      <span>{lv.fromDate} &bull; {lv.leaveType} &bull; {lv.reason}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        lv.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : lv.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'
+                      }`}>{lv.status}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3 text-xs">
+            <h3 className="text-sm font-bold text-ink-primary uppercase tracking-wider">Recent Period-Wise Attendance Register</h3>
+            <div className="divide-y divide-line">
+              {myAttendanceEntries.map((ent) => (
+                <div key={ent.id} className="py-2.5 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-ink-primary mr-2">{ent.date}</span>
+                    <span className="font-semibold text-ink-primary">{ent.subject}</span>
+                    <span className="text-ink-muted ml-2">({ent.period}) &bull; By {ent.markedBy}</span>
+                  </div>
+                  <span className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] ${
+                    ent.status === 'P' ? 'bg-emerald-50 text-emerald-700' :
+                    ent.status === 'L' ? 'bg-amber-50 text-amber-700' :
+                    ent.status === 'E' ? 'bg-sky-50 text-sky-700' :
+                    'bg-rose-50 text-rose-700'
+                  }`}>
+                    {ent.status === 'P' ? 'PRESENT' : ent.status === 'L' ? 'LATE' : ent.status === 'E' ? 'EXCUSED' : ent.status === 'HD' ? 'HALF DAY' : 'ABSENT'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </div>

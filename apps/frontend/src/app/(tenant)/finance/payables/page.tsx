@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   Briefcase,
   Building2,
@@ -622,6 +623,12 @@ export default function PayablesProcurementPayrollPage() {
               >
                 + Generate Payroll Run
               </button>
+              <Link
+                href="/payroll"
+                className="px-3.5 py-1.5 rounded-xl bg-indigo-50 text-primary border border-indigo-200 font-semibold hover:bg-indigo-100 transition"
+              >
+                Open PagarBook Payroll Pro &rarr;
+              </Link>
             </div>
 
             {activeRun && (

@@ -58,6 +58,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
+import { usePagarBookStore } from '@/store/pagarbook-store';
 import { UserRole } from '@businessos/shared';
 import TeacherMyTimetablePanel from '@/components/timetable/TeacherMyTimetablePanel';
 import { useExaminationStore } from '@/store/examination-store';
@@ -121,7 +122,9 @@ const DEMO_STUDENTS: StudentRosterItem[] = [
 ];
 
 export default function CompleteTeacherPortalPage() {
-  const { setUserRole } = useAuthStore();
+  const { setUserRole, user } = useAuthStore();
+  const actorName = user ? `${user.firstName} ${user.lastName}`.trim() : 'Teacher Portal';
+  const markStudentAttendanceBatch = usePagarBookStore((s) => s.markStudentAttendanceBatch);
 
   // State management
   const [archetype, setArchetype] = useState<InstitutionArchetype>('SCHOOL');
@@ -159,6 +162,20 @@ export default function CompleteTeacherPortalPage() {
   };
 
   const handleSaveAttendance = () => {
+    markStudentAttendanceBatch({
+      entries: students.map((s) => ({
+        studentId: s.id,
+        rollNo: s.rollNo,
+        studentName: s.name,
+        cohort: 'Grade 10 - Section A',
+        status: s.status,
+      })),
+      date: '2026-12-05',
+      period: 'Period 1',
+      subject: 'Physics',
+      markedBy: actorName,
+      mode: 'PERIOD_WISE',
+    });
     setAttendanceSavedToast(true);
     setTimeout(() => setAttendanceSavedToast(false), 2500);
   };

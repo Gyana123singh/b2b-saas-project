@@ -18,6 +18,8 @@ import {
   X,
   Search,
 } from 'lucide-react';
+import { usePagarBookStore } from '@/store/pagarbook-store';
+import { useAuthStore } from '@/store/auth-store';
 
 interface LeaveRequest {
   id: string;
@@ -57,6 +59,9 @@ const INITIAL_LEAVE_REQUESTS: LeaveRequest[] = [
 ];
 
 export default function ClassTeacherWorkspacePage() {
+  const { user } = useAuthStore();
+  const actorName = user ? `${user.firstName} ${user.lastName}`.trim() : 'Class Teacher';
+  const { studentLeaves, reviewStudentLeaveApplication } = usePagarBookStore();
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(INITIAL_LEAVE_REQUESTS);
   const [remarkText, setRemarkText] = useState('');
   const [selectedStudentForRemark, setSelectedStudentForRemark] = useState('Aria Montgomery');
@@ -153,6 +158,61 @@ export default function ClassTeacherWorkspacePage() {
         </div>
 
         <div className="space-y-3">
+          {studentLeaves.map((sl) => (
+            <div
+              key={sl.id}
+              className="p-4 rounded-2xl border border-indigo-200 bg-indigo-50/40 flex flex-col md:flex-row md:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <div className="flex items-center space-x-2">
+                  <span className="text-sm font-bold text-ink-primary">{sl.studentName}</span>
+                  <span className="text-xs font-mono text-ink-muted">({sl.rollNo})</span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-indigo-100 text-primary font-bold">
+                    Portal Sync &bull; {sl.submittedByRole}
+                  </span>
+                </div>
+                <div className="text-xs text-ink-secondary">
+                  Submitted By: <strong className="text-ink-primary">{sl.submittedByName}</strong> &bull; Dates:{' '}
+                  <strong className="text-ink-primary">{sl.fromDate} &rarr; {sl.toDate}</strong>
+                </div>
+                <p className="text-xs text-ink-secondary bg-surface-card p-2.5 rounded-xl border border-line mt-1">
+                  &ldquo;{sl.reason}&rdquo;
+                </p>
+              </div>
+              <div className="flex items-center space-x-2 shrink-0">
+                {sl.status === 'PENDING' ? (
+                  <>
+                    <button
+                      onClick={() =>
+                        reviewStudentLeaveApplication(sl.id, 'APPROVED', actorName)
+                      }
+                      className="flex items-center space-x-1 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Approve &amp; Mark Excused</span>
+                    </button>
+                    <button
+                      onClick={() =>
+                        reviewStudentLeaveApplication(sl.id, 'REJECTED', actorName)
+                      }
+                      className="flex items-center space-x-1 px-3 py-2 bg-surface-card border border-line text-rose-600 hover:bg-rose-50 text-xs font-semibold rounded-xl transition"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Decline</span>
+                    </button>
+                  </>
+                ) : (
+                  <span
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono ${
+                      sl.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'
+                    }`}
+                  >
+                    {sl.status}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
           {leaveRequests.map((req) => (
             <div
               key={req.id}

@@ -11,3 +11,4 @@ export * from './finance';
 export * from './finance-engine';
 export * from './staff';
 export * from './entitlements';
+export * from './pagarbook';

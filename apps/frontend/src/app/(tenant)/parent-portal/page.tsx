@@ -30,6 +30,7 @@ import { useExaminationStore } from '@/store/examination-store';
 import { useSeatingPlannerStore } from '@/store/seating-planner-store';
 import { useFinanceStore } from '@/store/finance-store';
 import { useAuthStore } from '@/store/auth-store';
+import { usePagarBookStore } from '@/store/pagarbook-store';
 import { filterResultsForStudentOrParent, filterStudentOwnSeating, formatMoney, IndustryType } from '@businessos/shared';
 
 interface ChildProfile {
@@ -88,9 +89,24 @@ export default function ParentPortalPage() {
   const { plans: physicalPlans, allocations: physicalAllocations, settings: seatingSettings } = useSeatingPlannerStore();
   const pendingOutings = leaveRequests.filter((l) => l.status === 'SUBMITTED');
   const firstStudent = campusStudents[0];
+  const {
+    studentAttendance,
+    studentLeaves,
+    getStudentAttendanceSummary,
+    submitStudentLeaveApplication,
+  } = usePagarBookStore();
   const [selectedChild, setSelectedChild] = useState<ChildProfile>(CHILDREN[0]);
-  const [activeTab, setActiveTab] = useState<'overview' | 'exams' | 'fees' | 'bus' | 'leave'>('overview');
-  const mappedChildId = selectedChild.id === 'ch-1' ? 'cstu-1' : 'cstu-4';
+  const [activeTab, setActiveTab] = useState<'overview' | 'attendance' | 'exams' | 'fees' | 'bus' | 'leave'>('overview');
+  const mappedChildId = isResidential
+    ? selectedChild.id === 'ch-1'
+      ? 'cstu-1'
+      : 'cstu-4'
+    : selectedChild.id === 'ch-1'
+    ? 'stu-101'
+    : 'stu-104';
+  const childAttendanceSummary = getStudentAttendanceSummary(mappedChildId);
+  const childAttendanceEntries = studentAttendance.filter((a) => a.studentId === mappedChildId).slice(0, 15);
+  const childSubmittedLeaves = studentLeaves.filter((l) => l.studentId === mappedChildId);
   const liveFeeAccount = isResidential
     ? finAccounts.find((a) => a.studentId === mappedChildId)
     : schoolAccounts.find((a) => a.studentId === (selectedChild.id === 'ch-1' ? 'stu-101' : 'stu-102'));
@@ -152,6 +168,18 @@ export default function ParentPortalPage() {
 
   const handleSendLeave = (e: React.FormEvent) => {
     e.preventDefault();
+    submitStudentLeaveApplication({
+      studentId: mappedChildId,
+      studentName: selectedChild.name,
+      rollNo: selectedChild.rollNo,
+      cohort: `${selectedChild.grade} - ${selectedChild.section}`,
+      submittedByRole: 'PARENT',
+      submittedByName: 'Eleanor Montgomery',
+      fromDate: leaveDate,
+      toDate: leaveDate,
+      leaveType: 'MEDICAL',
+      reason: leaveReason.trim() || 'Parent submitted absence notification',
+    });
     setLeaveSubmitted(true);
     setTimeout(() => {
       setLeaveSubmitted(false);
@@ -268,8 +296,12 @@ export default function ParentPortalPage() {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-surface-card border border-line p-4 rounded-2xl shadow-card">
           <span className="text-xs font-semibold text-ink-secondary uppercase">Attendance Rate</span>
-          <div className="text-2xl font-bold text-emerald-600 mt-1">{selectedChild.attendanceRate}</div>
-          <span className="text-[11px] text-ink-muted">Present Today (Period 1-6)</span>
+          <div className={`text-2xl font-bold mt-1 ${childAttendanceSummary.isShortAttendance ? 'text-rose-600' : 'text-emerald-600'}`}>
+            {childAttendanceSummary.attendancePct}%
+          </div>
+          <span className="text-[11px] text-ink-muted">
+            {childAttendanceSummary.presentCount} Present &bull; {childAttendanceSummary.absentCount} Absent
+          </span>
         </div>
 
         <div className="bg-surface-card border border-line p-4 rounded-2xl shadow-card">
@@ -302,9 +334,10 @@ export default function ParentPortalPage() {
       </div>
 
       {/* NAVIGATION TABS */}
-      <div className="flex items-center space-x-2 border-b border-line pb-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line pb-2">
         {[
           { id: 'overview', label: 'Academics & Timetable', icon: Award },
+          { id: 'attendance', label: 'Ward Attendance & Logs', icon: Calendar },
           { id: 'exams', label: 'Exam Schedule & Report Card', icon: FileText },
           { id: 'fees', label: 'Fee Invoices & Pay Online', icon: CreditCard },
           { id: 'bus', label: 'Live Bus Tracking', icon: Truck },
@@ -677,6 +710,69 @@ export default function ParentPortalPage() {
               </button>
             </form>
           )}
+          {childSubmittedLeaves.length > 0 && (
+            <div className="pt-3 border-t border-line space-y-2 text-xs">
+              <div className="font-bold text-ink-primary">Submitted Leave Requests Status</div>
+              {childSubmittedLeaves.map((lv) => (
+                <div key={lv.id} className="p-2.5 rounded-xl bg-surface-subtle border border-line flex items-center justify-between">
+                  <span>{lv.fromDate} &bull; {lv.reason}</span>
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    lv.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : lv.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'
+                  }`}>{lv.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: WARD ATTENDANCE & SUBJECT BREAKDOWN */}
+      {activeTab === 'attendance' && (
+        <div className="space-y-4">
+          {childAttendanceSummary.isShortAttendance && (
+            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>Alert: {selectedChild.name}&apos;s cumulative attendance is {childAttendanceSummary.attendancePct}% (below 75% mandatory threshold).</span>
+            </div>
+          )}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-ink-primary uppercase tracking-wider">Subject-Wise Attendance ({selectedChild.name})</h3>
+              <div className="space-y-2.5">
+                {childAttendanceSummary.subjectBreakdown.map((sb) => (
+                  <div key={sb.subject} className="space-y-1">
+                    <div className="flex justify-between font-semibold">
+                      <span>{sb.subject}</span>
+                      <span className="font-mono text-primary">{sb.attendancePct}% ({sb.present + sb.late + sb.excused}/{sb.totalSessions})</span>
+                    </div>
+                    <div className="w-full h-2 bg-surface-subtle rounded-full overflow-hidden">
+                      <div style={{ width: `${Math.min(100, sb.attendancePct)}%` }} className={`h-full ${sb.attendancePct < 75 ? 'bg-rose-500' : 'bg-emerald-500'}`} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-ink-primary uppercase tracking-wider">Recent Period-by-Period Log</h3>
+              <div className="divide-y divide-line max-h-72 overflow-y-auto">
+                {childAttendanceEntries.map((ent) => (
+                  <div key={ent.id} className="py-2 flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold mr-2">{ent.date}</span>
+                      <span className="font-semibold">{ent.subject}</span>
+                      <span className="text-ink-muted ml-1">({ent.period})</span>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      ent.status === 'P' ? 'bg-emerald-50 text-emerald-700' :
+                      ent.status === 'L' ? 'bg-amber-50 text-amber-700' :
+                      ent.status === 'E' ? 'bg-sky-50 text-sky-700' :
+                      'bg-rose-50 text-rose-700'
+                    }`}>{ent.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
