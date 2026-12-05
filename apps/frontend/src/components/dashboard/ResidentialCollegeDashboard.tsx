@@ -369,7 +369,7 @@ export function ResidentialCollegeDashboard() {
   } = useWebCampusStore();
 
   // Admissions Store
-  const { sessions, seatMatrix, enquiries, applications, payments, scholarships } = useCollegeAdmissionsStore();
+  const { sessions, seatMatrix, applications, payments, scholarships } = useCollegeAdmissionsStore();
 
   // Examination & Seating Stores
   const { examinations, results, generatedReportCards, marksEntries } = useExaminationStore();
@@ -684,7 +684,7 @@ export function ResidentialCollegeDashboard() {
   const tabs: { key: DashboardTab; label: string; icon: LucideIcon; count?: number }[] = [
     { key: 'overview', label: 'Campus Overview', icon: Compass },
     { key: 'hostel', label: 'Hostel & Mess', icon: BedDouble, count: analytics.availableBeds },
-    { key: 'admissions', label: 'Admissions CRM', icon: UserCheck, count: enquiries.length + applications.length },
+    { key: 'admissions', label: 'Admissions CRM', icon: UserCheck, count: applications.length },
     { key: 'academics', label: 'Academics & Exams', icon: GraduationCap, count: examinations.length },
     { key: 'financial', label: 'Fees & Bursar', icon: IndianRupee },
     { key: 'safety', label: 'Safety & Security', icon: Shield, count: analytics.activeAlerts + analytics.openComplaints },
@@ -881,8 +881,8 @@ export function ResidentialCollegeDashboard() {
             />
             <KPICard
               label="Admissions Pipeline"
-              value={`${enquiries.length} Enquiries`}
-              subtitle={`${applications.length} apps • ${analytics.seatFillPct.toFixed(0)}% seats filled`}
+              value={`${applications.length} Apps`}
+              subtitle={`${analytics.confirmedAdmissions} confirmed • ${analytics.seatFillPct.toFixed(0)}% seats filled`}
               icon={UserCheck}
               iconBg="bg-cyan-50"
               iconColor="text-cyan-700"
@@ -1377,14 +1377,14 @@ export function ResidentialCollegeDashboard() {
         <div className="space-y-5">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
             <KPICard label="Active Sessions" value={analytics.activeSessions.length} subtitle={analytics.activeSessions[0]?.academicYear || '2026-27'} icon={CalendarCheck} iconBg="bg-teal-50" iconColor="text-teal-700" href="/college-admissions" />
-            <KPICard label="Enquiries Pipeline" value={enquiries.length} subtitle={`${enquiries.filter((e) => e.priority === 'HIGH').length} high priority`} icon={UserCheck} iconBg="bg-cyan-50" iconColor="text-cyan-700" href="/college-admissions" />
-            <KPICard label="Applications" value={applications.length} subtitle={`${analytics.pendingDocReviews} pending doc review`} icon={FileCheck} iconBg="bg-indigo-50" iconColor="text-indigo-600" href="/college-admissions?tab=verification" />
+            <KPICard label="Total Applications" value={applications.length} subtitle={`${analytics.confirmedAdmissions} confirmed`} icon={UserCheck} iconBg="bg-cyan-50" iconColor="text-cyan-700" href="/college-admissions?tab=applications" />
+            <KPICard label="Pending Doc Review" value={analytics.pendingDocReviews} subtitle="Document checks" icon={FileCheck} iconBg="bg-indigo-50" iconColor="text-indigo-600" href="/college-admissions?tab=verification" />
             <KPICard label="Admission Revenue" value={formatINR(analytics.admissionFeeCollectedINR)} subtitle={`${scholarships.filter((s) => s.active).length} scholarship schemes`} icon={IndianRupee} iconBg="bg-emerald-50" iconColor="text-emerald-700" href="/college-admissions?tab=payments" />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <div className="bg-surface-card p-5 rounded-2xl border border-line shadow-card">
-              <SectionHeader title="Stream Seat Allocation Matrix" subtitle="Academic & hostel intake capacity" icon={Building2} action={{ label: 'Admissions CRM', href: '/college-admissions' }} />
+              <SectionHeader title="Stream Seat Allocation Matrix" subtitle="Academic & hostel intake capacity" icon={Building2} action={{ label: 'Admissions', href: '/college-admissions' }} />
               <div className="mt-4 space-y-3">
                 {seatMatrix.map((m) => {
                   const pct = m.totalSeats > 0 ? Math.round((m.filledSeats / m.totalSeats) * 100) : 0;
@@ -1411,7 +1411,7 @@ export function ResidentialCollegeDashboard() {
             </div>
 
             <div className="bg-surface-card p-5 rounded-2xl border border-line shadow-card">
-              <SectionHeader title="Recent Applications & Enquiries" subtitle="Latest applicant stages & document checks" icon={ClipboardList} action={{ label: '8-Step Form', href: '/college-admissions?tab=apply' }} />
+              <SectionHeader title="Recent Applications" subtitle="Latest applicant stages & document checks" icon={ClipboardList} action={{ label: '8-Step Form', href: '/college-admissions?tab=apply' }} />
               <div className="mt-4 space-y-2.5">
                 {applications.map((app) => (
                   <div key={app.id} className="p-3 rounded-xl border border-line flex items-center justify-between gap-2 text-xs">
@@ -1425,19 +1425,6 @@ export function ResidentialCollegeDashboard() {
                     </div>
                     <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 shrink-0">
                       {app.status.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                ))}
-                {enquiries.slice(0, 3).map((enq) => (
-                  <div key={enq.id} className="p-3 rounded-xl border border-line bg-surface-subtle/40 flex items-center justify-between gap-2 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-semibold text-ink-primary truncate">{enq.studentName}</div>
-                      <div className="text-[10px] text-ink-muted">
-                        Enquiry {enq.enquiryNo} • {enq.interestedStream} • Counsellor: {enq.assignedCounsellor}
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 shrink-0">
-                      {enq.status}
                     </span>
                   </div>
                 ))}

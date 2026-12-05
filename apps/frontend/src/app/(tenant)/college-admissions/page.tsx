@@ -3,57 +3,41 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  Activity,
-  Award,
   BarChart3,
-  Calendar,
   ClipboardList,
   CreditCard,
   FileCheck,
   GraduationCap,
-  Sliders,
-  UserPlus,
 } from 'lucide-react';
 import { formatINR } from '@/store/campus-store';
 import { useCollegeAdmissionsStore } from '@/store/college-admissions-store';
-import { SessionsPortalConfigView, EnquiriesFollowUpsView } from '@/components/college-admissions/SessionsEnquiriesView';
 import StudentApplicationWizard from '@/components/college-admissions/StudentApplicationWizard';
-import DynamicFormBuilder from '@/components/college-admissions/DynamicFormBuilder';
 import { ApplicationsListingAndDetails, DocumentVerificationView } from '@/components/college-admissions/ApplicationsVerificationView';
-import { EligibilityExamsMeritOffersView, PaymentsScholarshipsConfirmationView } from '@/components/college-admissions/SelectionOffersPaymentsView';
-import { AdmissionAnalyticsReportsView, CommunicationAuditPermissionsView } from '@/components/college-admissions/AnalyticsGovernanceView';
+import { PaymentsScholarshipsConfirmationView } from '@/components/college-admissions/SelectionOffersPaymentsView';
+import { AdmissionAnalyticsReportsView } from '@/components/college-admissions/AnalyticsGovernanceView';
 
 type TabId =
   | 'dashboard'
-  | 'sessions'
-  | 'enquiries'
   | 'apply'
-  | 'form-builder'
   | 'applications'
   | 'verification'
-  | 'selection'
-  | 'payments'
-  | 'governance';
+  | 'payments';
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Admission Dashboard & Stats', icon: BarChart3 },
-  { id: 'sessions', label: 'Sessions & Portal Config', icon: Calendar },
-  { id: 'enquiries', label: 'Enquiries & Follow-ups', icon: UserPlus },
   { id: 'apply', label: '8-Step Application Form', icon: ClipboardList },
-  { id: 'form-builder', label: 'Dynamic Form Builder', icon: Sliders },
   { id: 'applications', label: 'Applications Listing', icon: GraduationCap },
   { id: 'verification', label: 'Document Verification', icon: FileCheck },
-  { id: 'selection', label: 'Eligibility, Exams, Merit & Offers', icon: Award },
   { id: 'payments', label: 'Payments, Scholarships & Confirm', icon: CreditCard },
-  { id: 'governance', label: 'Comms, RBAC & Audit Logs', icon: Activity },
 ];
 
 function CollegeAdmissionsSuiteInner() {
   const searchParams = useSearchParams();
   const qTab = searchParams.get('tab') as TabId | null;
-  const [activeTab, setActiveTab] = useState<TabId>(qTab ?? 'dashboard');
+  const initialTab: TabId = qTab && TABS.some((t) => t.id === qTab) ? qTab : 'dashboard';
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
 
-  const { applications, enquiries, payments, sessions, seatMatrix } = useCollegeAdmissionsStore();
+  const { applications, payments, sessions, seatMatrix } = useCollegeAdmissionsStore();
 
   useEffect(() => {
     if (qTab && TABS.some((t) => t.id === qTab)) {
@@ -83,7 +67,7 @@ function CollegeAdmissionsSuiteInner() {
             Residential College Admissions & Enrollment Suite
           </h1>
           <p className="text-xs text-teal-100/90 mt-0.5">
-            Enquiries → Configurable 8-Step Application → Document Verification → Merit/Offer → INR Fee Payment → Student ID & Hostel Allocation
+            8-Step Application → Document Verification → INR Fee Payment → Student ID &amp; Hostel Allocation
           </p>
         </div>
         <div className="flex flex-wrap gap-2 shrink-0 text-xs">
@@ -129,10 +113,10 @@ function CollegeAdmissionsSuiteInner() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-xs">
             <div className="bg-surface-card border border-line rounded-2xl p-5 shadow-card">
-              <div className="text-ink-muted font-bold">Total Enquiries</div>
-              <div className="text-2xl font-extrabold text-ink-primary mt-1">{enquiries.length}</div>
+              <div className="text-ink-muted font-bold">Total Applications</div>
+              <div className="text-2xl font-extrabold text-ink-primary mt-1">{applications.length}</div>
               <div className="text-teal-700 mt-1 font-semibold">
-                {enquiries.filter((e) => e.priority === 'HIGH').length} High priority follow-ups
+                {confirmedCount} Confirmed enrollments
               </div>
             </div>
             <div className="bg-surface-card border border-line rounded-2xl p-5 shadow-card">
@@ -161,19 +145,12 @@ function CollegeAdmissionsSuiteInner() {
         </div>
       )}
 
-      {activeTab === 'sessions' && <SessionsPortalConfigView />}
-      {activeTab === 'enquiries' && (
-        <EnquiriesFollowUpsView onConverted={() => setActiveTab('applications')} />
-      )}
       {activeTab === 'apply' && (
         <StudentApplicationWizard onSubmitted={() => setActiveTab('applications')} />
       )}
-      {activeTab === 'form-builder' && <DynamicFormBuilder />}
       {activeTab === 'applications' && <ApplicationsListingAndDetails />}
       {activeTab === 'verification' && <DocumentVerificationView />}
-      {activeTab === 'selection' && <EligibilityExamsMeritOffersView />}
       {activeTab === 'payments' && <PaymentsScholarshipsConfirmationView />}
-      {activeTab === 'governance' && <CommunicationAuditPermissionsView />}
     </div>
   );
 }

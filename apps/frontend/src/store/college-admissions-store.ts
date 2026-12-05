@@ -3,15 +3,12 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 
 // ===========================================================================
 // BusinessOS — Residential College ERP Admissions Store
-// Sessions, Enquiries, Dynamic Form Builder + Versioning, 8-Step Application,
-// Document Verification, Eligibility, Exams, Interviews, Merit/Waiting Lists,
-// Offers, Idempotent Payments (INR), Scholarships, Seat Matrix, Atomic Final
-// Admission Confirmation (Hostel + Parent/Student Accounts), Comms & Audit Log
+// 8-Step Application, Document Verification, Seat Matrix, Idempotent Payments
+// (INR), Scholarships, Atomic Final Admission Confirmation (Hostel + Student/Parent Accounts)
 // ===========================================================================
 
 export type CollegeStream = 'SCIENCE' | 'COMMERCE' | 'ARTS';
 export type SessionStatus = 'ACTIVE' | 'INACTIVE' | 'ARCHIVED';
-export type EnquiryPriority = 'HIGH' | 'MEDIUM' | 'LOW';
 export type ApplicationStatus =
   | 'DRAFT'
   | 'SUBMITTED'
@@ -59,37 +56,6 @@ export type FormFieldType =
   | 'INFO_TEXT'
   | 'SIGNATURE'
   | 'CONDITIONAL';
-
-export type AdmissionPermission =
-  | 'view_enquiries'
-  | 'create_enquiries'
-  | 'edit_enquiries'
-  | 'assign_counsellors'
-  | 'view_applications'
-  | 'edit_applications'
-  | 'verify_documents'
-  | 'approve_eligibility'
-  | 'manage_examinations'
-  | 'enter_marks'
-  | 'generate_merit_lists'
-  | 'approve_admission_offers'
-  | 'manage_admission_payments'
-  | 'confirm_admissions'
-  | 'export_student_data'
-  | 'manage_admission_settings';
-
-export type AdmissionStaffRole =
-  | 'SUPER_ADMIN'
-  | 'COLLEGE_OWNER'
-  | 'COLLEGE_ADMIN'
-  | 'ADMISSION_MANAGER'
-  | 'ADMISSION_COUNSELLOR'
-  | 'DATA_ENTRY_OPERATOR'
-  | 'DOC_VERIFICATION_OFFICER'
-  | 'ACADEMIC_COORDINATOR'
-  | 'EXAMINATION_OFFICER'
-  | 'ACCOUNTANT'
-  | 'HOSTEL_WARDEN';
 
 export interface IDocumentRequirement {
   id: string;
@@ -139,30 +105,6 @@ export interface ISeatAllocationMatrix {
   hostelSeatsTotal: number;
   hostelSeatsFilled: number;
   minPercentageEligibility: number;
-}
-
-export interface IAdmissionEnquiry {
-  id: string;
-  enquiryNo: string;
-  studentName: string;
-  studentPhone: string;
-  parentPhone: string;
-  email: string;
-  dateOfBirth: string;
-  gender: 'MALE' | 'FEMALE' | 'OTHER';
-  interestedStream: CollegeStream;
-  interestedCourse: string;
-  previousSchool: string;
-  district: string;
-  sessionId: string;
-  source: 'WEBSITE' | 'WALK_IN' | 'REFERRAL' | 'SCHOOL_FAIR' | 'SOCIAL_MEDIA' | 'PHONE';
-  assignedCounsellor: string;
-  priority: EnquiryPriority;
-  status: 'NEW' | 'FOLLOW_UP' | 'CONVERTED' | 'CLOSED';
-  notes: string;
-  followUpDate: string;
-  followUps: { id: string; date: string; by: string; note: string; nextDate?: string }[];
-  createdAt: string;
 }
 
 export interface IFormFieldDef {
@@ -260,42 +202,6 @@ export interface IScholarshipRule {
   discountType: 'PERCENT' | 'FLAT_INR';
   value: number;
   active: boolean;
-}
-
-export interface IAuditLogEntry {
-  id: string;
-  applicationId: string;
-  applicationNo: string;
-  user: string;
-  userRole: string;
-  action: string;
-  timestamp: string;
-  previousValue?: string;
-  newValue?: string;
-  remarks?: string;
-}
-
-export interface ICommunicationEntry {
-  id: string;
-  dedupeKey: string;
-  event: string;
-  applicationId: string;
-  recipient: string;
-  channel: 'IN_APP' | 'EMAIL' | 'SMS' | 'WHATSAPP';
-  subject: string;
-  message: string;
-  status: 'SENT' | 'DELIVERED' | 'FAILED';
-  timestamp: string;
-}
-
-export interface INotificationTemplate {
-  id: string;
-  event: string;
-  title: string;
-  channel: 'IN_APP' | 'EMAIL' | 'SMS' | 'WHATSAPP';
-  language: 'English' | 'Hindi' | 'Odia' | 'Marathi';
-  body: string;
-  enabled: boolean;
 }
 
 export interface IAdmissionApplication {
@@ -491,20 +397,6 @@ export const INITIAL_SESSIONS: IAdmissionSession[] = [
     isPortalPublicOpen: false,
   },
 ];
-
-export const ROLE_PERMISSION_DEFAULTS: Record<AdmissionStaffRole, AdmissionPermission[]> = {
-  SUPER_ADMIN: ['view_enquiries', 'create_enquiries', 'edit_enquiries', 'assign_counsellors', 'view_applications', 'edit_applications', 'verify_documents', 'approve_eligibility', 'manage_examinations', 'enter_marks', 'generate_merit_lists', 'approve_admission_offers', 'manage_admission_payments', 'confirm_admissions', 'export_student_data', 'manage_admission_settings'],
-  COLLEGE_OWNER: ['view_enquiries', 'create_enquiries', 'edit_enquiries', 'assign_counsellors', 'view_applications', 'edit_applications', 'verify_documents', 'approve_eligibility', 'manage_examinations', 'enter_marks', 'generate_merit_lists', 'approve_admission_offers', 'manage_admission_payments', 'confirm_admissions', 'export_student_data', 'manage_admission_settings'],
-  COLLEGE_ADMIN: ['view_enquiries', 'create_enquiries', 'edit_enquiries', 'assign_counsellors', 'view_applications', 'edit_applications', 'verify_documents', 'approve_eligibility', 'manage_examinations', 'enter_marks', 'generate_merit_lists', 'approve_admission_offers', 'manage_admission_payments', 'confirm_admissions', 'export_student_data', 'manage_admission_settings'],
-  ADMISSION_MANAGER: ['view_enquiries', 'create_enquiries', 'edit_enquiries', 'assign_counsellors', 'view_applications', 'edit_applications', 'verify_documents', 'approve_eligibility', 'generate_merit_lists', 'approve_admission_offers', 'confirm_admissions', 'export_student_data'],
-  ADMISSION_COUNSELLOR: ['view_enquiries', 'create_enquiries', 'edit_enquiries', 'view_applications'],
-  DATA_ENTRY_OPERATOR: ['view_enquiries', 'create_enquiries', 'view_applications', 'edit_applications'],
-  DOC_VERIFICATION_OFFICER: ['view_applications', 'verify_documents', 'approve_eligibility'],
-  ACADEMIC_COORDINATOR: ['view_applications', 'approve_eligibility', 'manage_examinations', 'generate_merit_lists'],
-  EXAMINATION_OFFICER: ['view_applications', 'manage_examinations', 'enter_marks', 'generate_merit_lists'],
-  ACCOUNTANT: ['view_applications', 'manage_admission_payments', 'export_student_data'],
-  HOSTEL_WARDEN: ['view_applications', 'confirm_admissions'],
-};
 
 function buildInitialDocs(allVerified = false): IApplicationDocument[] {
   return DEFAULT_DOC_REQUIREMENTS.map((req) => ({
@@ -760,39 +652,11 @@ interface CollegeAdmissionsState {
   sessions: IAdmissionSession[];
   subjects: ISubjectConfig[];
   seatMatrix: ISeatAllocationMatrix[];
-  enquiries: IAdmissionEnquiry[];
   formVersions: IFormVersion[];
   applications: IAdmissionApplication[];
   payments: IApplicationPayment[];
   scholarships: IScholarshipRule[];
-  auditLogs: IAuditLogEntry[];
-  communications: ICommunicationEntry[];
-  templates: INotificationTemplate[];
-  rolePermissions: Record<AdmissionStaffRole, AdmissionPermission[]>;
   confirmedStudentAccounts: { studentId: string; admissionNo: string; rollNo: string; name: string; stream: CollegeStream; section: string; hostelRoom?: string; studentLogin: string; parentLogin: string; confirmedAt: string }[];
-
-  // Actions
-  createSession: (s: Omit<IAdmissionSession, 'id' | 'documentRequirements' | 'formVersionId'>) => void;
-  setSessionStatus: (id: string, status: SessionStatus) => void;
-  togglePortalOpen: (id: string) => void;
-  updateSessionFees: (id: string, fees: Partial<Pick<IAdmissionSession, 'applicationFeeINR' | 'registrationFeeINR' | 'admissionFeeINR' | 'securityDepositINR' | 'hostelAdmissionFeeINR'>>) => void;
-  addDocumentRequirement: (sessionId: string, doc: Omit<IDocumentRequirement, 'id'>) => void;
-  addCustomSubject: (name: string, code: string, streams: CollegeStream[]) => void;
-
-  // Enquiries
-  addEnquiry: (e: Omit<IAdmissionEnquiry, 'id' | 'enquiryNo' | 'createdAt' | 'followUps'>) => void;
-  assignEnquiryCounsellor: (id: string, counsellor: string) => void;
-  addEnquiryFollowUp: (id: string, by: string, note: string, nextDate?: string) => void;
-  convertEnquiryToDraftApp: (enquiryId: string) => string | null;
-
-  // Form Builder
-  addFormField: (versionId: string, field: Omit<IFormFieldDef, 'id'>) => void;
-  updateFormField: (versionId: string, fieldId: string, patch: Partial<IFormFieldDef>) => void;
-  moveFormField: (versionId: string, fieldId: string, dir: 'UP' | 'DOWN') => void;
-  duplicateFormField: (versionId: string, fieldId: string) => void;
-  deleteFormField: (versionId: string, fieldId: string) => void;
-  publishNewFormVersion: (baseVersionId: string, title: string, sessionId: string, streamScope: CollegeStream | 'ALL') => string;
-  togglePublishVersion: (versionId: string) => void;
 
   // Applications (Draft / Duplicate Check / Submit)
   submitNewApplication: (
@@ -800,14 +664,9 @@ interface CollegeAdmissionsState {
     asDraft?: boolean,
   ) => { ok: true; applicationId: string; applicationNo: string } | { ok: false; error: string };
 
-  // Documents & Evaluation
+  // Documents
   uploadApplicationDocument: (appId: string, docKey: string, fileName: string, fileType: 'PDF' | 'JPG' | 'JPEG' | 'PNG', fileSizeMb: number) => { ok: boolean; error?: string };
   verifyDocument: (appId: string, docKey: string, status: DocStatus, by: string, remarks: string) => void;
-  setEligibility: (appId: string, status: 'ELIGIBLE' | 'INELIGIBLE', remarks: string, by: string) => void;
-  scheduleExamAndEnterMarks: (appId: string, examDate: string, score: number, by: string) => void;
-  scheduleInterviewAndScore: (appId: string, interviewDate: string, panel: string, score: number, remarks: string, by: string) => void;
-  sendAdmissionOffer: (appId: string, by: string) => void;
-  respondToOffer: (appId: string, accept: boolean, by: string) => void;
 
   // Payments (Idempotent)
   recordPayment: (input: {
@@ -830,12 +689,6 @@ interface CollegeAdmissionsState {
     admissionNo?: string;
     studentId?: string;
   };
-
-  // Notifications & RBAC
-  sendNotificationEvent: (event: string, applicationId: string, recipient: string, channel: 'IN_APP' | 'EMAIL' | 'SMS' | 'WHATSAPP', subject: string, message: string, dedupeKey: string) => void;
-  retryCommunication: (commId: string) => void;
-  toggleRolePermission: (role: AdmissionStaffRole, perm: AdmissionPermission) => void;
-  hasPermission: (role: AdmissionStaffRole, perm: AdmissionPermission) => boolean;
 }
 
 export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
@@ -847,54 +700,6 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
         { id: 'sm-sci', sessionId: 'ses-2026', stream: 'SCIENCE', totalSeats: 180, filledSeats: 112, hostelSeatsTotal: 140, hostelSeatsFilled: 92, minPercentageEligibility: 75 },
         { id: 'sm-com', sessionId: 'ses-2026', stream: 'COMMERCE', totalSeats: 160, filledSeats: 94, hostelSeatsTotal: 110, hostelSeatsFilled: 68, minPercentageEligibility: 60 },
         { id: 'sm-art', sessionId: 'ses-2026', stream: 'ARTS', totalSeats: 160, filledSeats: 78, hostelSeatsTotal: 100, hostelSeatsFilled: 52, minPercentageEligibility: 50 },
-      ],
-      enquiries: [
-        {
-          id: 'enq-1',
-          enquiryNo: 'ENQ-2026-014',
-          studentName: 'Aarohi Pradhan',
-          studentPhone: '+91 9861022110',
-          parentPhone: '+91 9861022111',
-          email: 'aarohi.p@mail.in',
-          dateOfBirth: '2010-03-19',
-          gender: 'FEMALE',
-          interestedStream: 'SCIENCE',
-          interestedCourse: '+2 Science (PCB + CS)',
-          previousSchool: 'DAV Public School',
-          district: 'Cuttack',
-          sessionId: 'ses-2026',
-          source: 'WEBSITE',
-          assignedCounsellor: 'Ms. Rekha Menon',
-          priority: 'HIGH',
-          status: 'FOLLOW_UP',
-          notes: 'Interested in NEET integrated residential batch with AC hostel.',
-          followUpDate: '2026-11-30',
-          followUps: [{ id: 'fu-1', date: '2026-11-26', by: 'Ms. Rekha Menon', note: 'Shared prospectus & hostel fee structure over call.', nextDate: '2026-11-30' }],
-          createdAt: '2026-11-25 14:15',
-        },
-        {
-          id: 'enq-2',
-          enquiryNo: 'ENQ-2026-015',
-          studentName: 'Devansh Joshi',
-          studentPhone: '+91 9822044551',
-          parentPhone: '+91 9822044552',
-          email: 'devansh.j@mail.in',
-          dateOfBirth: '2010-07-08',
-          gender: 'MALE',
-          interestedStream: 'COMMERCE',
-          interestedCourse: '+2 Commerce (CA Foundation Track)',
-          previousSchool: 'Modern High School',
-          district: 'Pune',
-          sessionId: 'ses-2026',
-          source: 'WALK_IN',
-          assignedCounsellor: 'Mr. Vikram Rao',
-          priority: 'MEDIUM',
-          status: 'NEW',
-          notes: 'Day scholar applicant seeking scholarship details.',
-          followUpDate: '2026-12-01',
-          followUps: [],
-          createdAt: '2026-11-26 11:10',
-        },
       ],
       formVersions: [
         {
@@ -955,232 +760,7 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
         { id: 'sch-2', name: 'State Sports Quota Grant', criteria: 'State/National Medal', minPct: 60, discountType: 'PERCENT', value: 15, active: true },
         { id: 'sch-3', name: 'EWS / Means Support', criteria: 'Annual income < INR 2.5L', minPct: 55, discountType: 'FLAT_INR', value: 10000, active: true },
       ],
-      auditLogs: [
-        { id: 'aud-1', applicationId: 'capp-1', applicationNo: 'APP-2026-1001', user: 'Rohan Rajesh Deshmukh', userRole: 'Applicant', action: 'APPLICATION_SUBMITTED', timestamp: '2026-06-10 10:15', newValue: 'SUBMITTED', remarks: 'Submitted under Form v1.' },
-        { id: 'aud-2', applicationId: 'capp-1', applicationNo: 'APP-2026-1001', user: 'Ms. Anjali Das', userRole: 'DOC_VERIFICATION_OFFICER', action: 'DOCUMENTS_VERIFIED', timestamp: '2026-06-15 14:00', previousValue: 'UPLOADED', newValue: 'VERIFIED', remarks: 'All 13 docs verified.' },
-        { id: 'aud-3', applicationId: 'capp-1', applicationNo: 'APP-2026-1001', user: 'Dr. Amit Joshi', userRole: 'ACADEMIC_COORDINATOR', action: 'OFFER_ACCEPTED', timestamp: '2026-06-23 11:25', previousValue: 'OFFER_SENT', newValue: 'OFFER_ACCEPTED', remarks: 'Ready for Final Confirmation.' },
-      ],
-      communications: [
-        { id: 'com-1', dedupeKey: 'OFFER_SENT:capp-1:WHATSAPP', event: 'ADMISSION_OFFER_SENT', applicationId: 'capp-1', recipient: '+91 9823011001', channel: 'WHATSAPP', subject: 'Admission Offer Issued', message: 'Congratulations! Rohan Deshmukh selected for +2 Science.', status: 'DELIVERED', timestamp: '2026-06-22 16:00' },
-      ],
-      templates: [
-        { id: 'tpl-1', event: 'APPLICATION_SUBMITTED', title: 'Application Confirmation', channel: 'EMAIL', language: 'English', body: 'Dear {{studentName}}, Application {{applicationNo}} has been received for {{sessionName}}.', enabled: true },
-        { id: 'tpl-2', event: 'DOCUMENT_REJECTED', title: 'Document Re-upload Required', channel: 'WHATSAPP', language: 'English', body: 'Hello {{parentName}}, document {{docLabel}} for {{applicationNo}} needs re-upload: {{reason}}.', enabled: true },
-        { id: 'tpl-3', event: 'ADMISSION_CONFIRMED', title: 'Welcome & Admission Confirmation', channel: 'EMAIL', language: 'English', body: 'Welcome to Nalanda Residential College! Admission No: {{admissionNo}}, Student ID: {{studentId}}, Hostel: {{hostelRoom}}.', enabled: true },
-      ],
-      rolePermissions: ROLE_PERMISSION_DEFAULTS,
       confirmedStudentAccounts: [],
-
-      createSession: (s) =>
-        set((st) => ({
-          sessions: [
-            { ...s, id: `ses-${Date.now()}`, documentRequirements: DEFAULT_DOC_REQUIREMENTS, formVersionId: st.formVersions.find((f) => f.published)?.id ?? 'fv-1' },
-            ...st.sessions,
-          ],
-        })),
-
-      setSessionStatus: (id, status) =>
-        set((st) => ({ sessions: st.sessions.map((s) => (s.id === id ? { ...s, status } : s)) })),
-
-      togglePortalOpen: (id) =>
-        set((st) => ({ sessions: st.sessions.map((s) => (s.id === id ? { ...s, isPortalPublicOpen: !s.isPortalPublicOpen } : s)) })),
-
-      updateSessionFees: (id, fees) =>
-        set((st) => ({ sessions: st.sessions.map((s) => (s.id === id ? { ...s, ...fees } : s)) })),
-
-      addDocumentRequirement: (sessionId, doc) =>
-        set((st) => ({
-          sessions: st.sessions.map((s) =>
-            s.id === sessionId ? { ...s, documentRequirements: [...s.documentRequirements, { ...doc, id: `dr-${Date.now()}` }] } : s,
-          ),
-        })),
-
-      addCustomSubject: (name, code, streams) =>
-        set((st) => ({
-          subjects: [...st.subjects, { id: `sub-${Date.now()}`, name, code: code.toUpperCase(), streams, isCustom: true }],
-        })),
-
-      addEnquiry: (e) =>
-        set((st) => ({
-          enquiries: [
-            { ...e, id: `enq-${Date.now()}`, enquiryNo: `ENQ-2026-${String(st.enquiries.length + 101)}`, createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '), followUps: [] },
-            ...st.enquiries,
-          ],
-        })),
-
-      assignEnquiryCounsellor: (id, counsellor) =>
-        set((st) => ({ enquiries: st.enquiries.map((e) => (e.id === id ? { ...e, assignedCounsellor: counsellor } : e)) })),
-
-      addEnquiryFollowUp: (id, by, note, nextDate) =>
-        set((st) => ({
-          enquiries: st.enquiries.map((e) =>
-            e.id === id
-              ? {
-                  ...e,
-                  status: 'FOLLOW_UP',
-                  followUpDate: nextDate ?? e.followUpDate,
-                  followUps: [{ id: `fu-${Date.now()}`, date: new Date().toISOString().split('T')[0], by, note, nextDate }, ...e.followUps],
-                }
-              : e,
-          ),
-        })),
-
-      convertEnquiryToDraftApp: (enquiryId) => {
-        const st = get();
-        const enq = st.enquiries.find((e) => e.id === enquiryId);
-        if (!enq) return null;
-        const fv = st.formVersions.find((v) => v.published) ?? st.formVersions[0];
-        const appNo = `APP-2026-${1001 + st.applications.length}`;
-        const appId = `capp-${Date.now()}`;
-        const parts = enq.studentName.trim().split(' ');
-        const app: IAdmissionApplication = {
-          id: appId,
-          applicationNo: appNo,
-          sessionId: enq.sessionId,
-          academicYear: st.sessions.find((s) => s.id === enq.sessionId)?.academicYear ?? '2026-27',
-          source: 'ENQUIRY_CONVERSION',
-          status: 'DRAFT',
-          formVersionId: fv.id,
-          formVersionNumber: fv.versionNumber,
-          formSnapshot: JSON.parse(JSON.stringify(fv.fields)),
-          customAnswers: {},
-          createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
-          fullName: enq.studentName,
-          firstName: parts[0] ?? enq.studentName,
-          middleName: parts.length > 2 ? parts.slice(1, -1).join(' ') : '',
-          lastName: parts.length > 1 ? parts[parts.length - 1] : '',
-          dateOfBirth: enq.dateOfBirth,
-          gender: enq.gender,
-          bloodGroup: 'O+',
-          nationality: 'Indian',
-          religion: '',
-          category: 'GEN',
-          motherTongue: 'Hindi',
-          aadhaarMasked: '',
-          identificationMarks: '',
-          primaryPhone: enq.studentPhone,
-          alternatePhone: '',
-          email: enq.email,
-          currentAddress: enq.district,
-          permanentAddress: enq.district,
-          state: 'Maharashtra',
-          district: enq.district,
-          block: '',
-          villageOrTown: '',
-          pinCode: '411001',
-          father: { name: '', phone: enq.parentPhone, email: '', occupation: '', annualIncome: '', education: '', address: '' },
-          mother: { name: '', phone: '', email: '', occupation: '', annualIncome: '', education: '', address: '' },
-          guardian: { name: '', relationship: '', phone: enq.parentPhone, email: '', address: '' },
-          primaryGuardianType: 'FATHER',
-          emergencyContact: enq.parentPhone,
-          authorizedPickups: '',
-          communicationPref: 'WHATSAPP',
-          academicRecords: [
-            { id: `ar-${Date.now()}`, schoolName: enq.previousSchool, schoolAddress: enq.district, board: 'CBSE', medium: 'English', lastCompletedClass: 'Class 10', passingYear: '2026', rollNumber: '', registrationNumber: '', totalMarks: 500, marksObtained: 400, percentage: 80, grade: 'A', resultStatus: 'PASS' },
-          ],
-          firstChoiceStream: enq.interestedStream,
-          selectedSubjects: ['English'],
-          optionalSubjects: [],
-          coursePreference: enq.interestedCourse,
-          quota: 'MERIT',
-          studyMedium: 'English',
-          hostelRequired: true,
-          preferredHostel: 'Vivekananda Hostel',
-          roomTypePref: 'DOUBLE',
-          foodPref: 'VEG',
-          knownAllergies: 'None',
-          medicalConditions: 'None',
-          specialAssistance: 'None',
-          documents: DEFAULT_DOC_REQUIREMENTS.map((r) => ({ id: `doc-${r.key}`, docKey: r.key, label: r.label, mandatory: r.mandatory, uploadProgress: 0, status: 'NOT_UPLOADED', history: [] })),
-          studentDeclaration: false,
-          parentDeclaration: false,
-          accuracyConfirmed: false,
-          termsAccepted: false,
-          eligibilityStatus: 'PENDING',
-        };
-        set((s) => ({
-          applications: [app, ...s.applications],
-          enquiries: s.enquiries.map((e) => (e.id === enquiryId ? { ...e, status: 'CONVERTED' } : e)),
-          auditLogs: [{ id: `aud-${Date.now()}`, applicationId: appId, applicationNo: appNo, user: 'Admissions Desk', userRole: 'ADMISSION_COUNSELLOR', action: 'CONVERTED_FROM_ENQUIRY', timestamp: new Date().toISOString().slice(0, 16).replace('T', ' '), newValue: 'DRAFT', remarks: `From ${enq.enquiryNo}` }, ...s.auditLogs],
-        }));
-        return appId;
-      },
-
-      addFormField: (versionId, field) =>
-        set((st) => ({
-          formVersions: st.formVersions.map((fv) =>
-            fv.id === versionId ? { ...fv, fields: [...fv.fields, { ...field, id: `ff-${Date.now()}` }] } : fv,
-          ),
-        })),
-
-      updateFormField: (versionId, fieldId, patch) =>
-        set((st) => ({
-          formVersions: st.formVersions.map((fv) =>
-            fv.id === versionId ? { ...fv, fields: fv.fields.map((f) => (f.id === fieldId ? { ...f, ...patch } : f)) } : fv,
-          ),
-        })),
-
-      moveFormField: (versionId, fieldId, dir) =>
-        set((st) => ({
-          formVersions: st.formVersions.map((fv) => {
-            if (fv.id !== versionId) return fv;
-            const idx = fv.fields.findIndex((f) => f.id === fieldId);
-            if (idx < 0) return fv;
-            const swap = dir === 'UP' ? idx - 1 : idx + 1;
-            if (swap < 0 || swap >= fv.fields.length) return fv;
-            const next = [...fv.fields];
-            [next[idx], next[swap]] = [next[swap], next[idx]];
-            return { ...fv, fields: next };
-          }),
-        })),
-
-      duplicateFormField: (versionId, fieldId) =>
-        set((st) => ({
-          formVersions: st.formVersions.map((fv) => {
-            if (fv.id !== versionId) return fv;
-            const orig = fv.fields.find((f) => f.id === fieldId);
-            if (!orig) return fv;
-            return {
-              ...fv,
-              fields: [...fv.fields, { ...orig, id: `ff-${Date.now()}`, key: `${orig.key}_copy`, label: `${orig.label} (Copy)` }],
-            };
-          }),
-        })),
-
-      deleteFormField: (versionId, fieldId) =>
-        set((st) => ({
-          formVersions: st.formVersions.map((fv) =>
-            fv.id === versionId ? { ...fv, fields: fv.fields.filter((f) => f.id !== fieldId) } : fv,
-          ),
-        })),
-
-      publishNewFormVersion: (baseVersionId, title, sessionId, streamScope) => {
-        const st = get();
-        const base = st.formVersions.find((f) => f.id === baseVersionId) ?? st.formVersions[0];
-        const nextNum = Math.max(0, ...st.formVersions.map((f) => f.versionNumber)) + 1;
-        const newId = `fv-${Date.now()}`;
-        const newVer: IFormVersion = {
-          id: newId,
-          versionNumber: nextNum,
-          title,
-          sessionId,
-          streamScope,
-          published: true,
-          createdAt: new Date().toISOString().split('T')[0],
-          publishedAt: new Date().toISOString().split('T')[0],
-          fields: JSON.parse(JSON.stringify(base.fields)),
-        };
-        set((s) => ({
-          formVersions: [newVer, ...s.formVersions.map((f) => ({ ...f, published: f.sessionId === sessionId ? false : f.published }))],
-          sessions: s.sessions.map((ses) => (ses.id === sessionId ? { ...ses, formVersionId: newId } : ses)),
-        }));
-        return newId;
-      },
-
-      togglePublishVersion: (versionId) =>
-        set((st) => ({
-          formVersions: st.formVersions.map((fv) => (fv.id === versionId ? { ...fv, published: !fv.published } : fv)),
-        })),
 
       submitNewApplication: (draft, asDraft = false) => {
         const st = get();
@@ -1232,33 +812,7 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
 
         set((s) => ({
           applications: [newApp, ...s.applications],
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: appNo,
-              user: draft.fullName,
-              userRole: 'Applicant',
-              action: asDraft ? 'APPLICATION_DRAFT_SAVED' : 'APPLICATION_SUBMITTED',
-              timestamp: now,
-              newValue: newApp.status,
-              remarks: `Preserved Form v${fv.versionNumber}. Admission No pending approval.`,
-            },
-            ...s.auditLogs,
-          ],
         }));
-
-        if (!asDraft) {
-          get().sendNotificationEvent(
-            'APPLICATION_SUBMITTED',
-            appId,
-            draft.email,
-            'EMAIL',
-            `Application ${appNo} Received`,
-            `Dear ${draft.fullName}, your application ${appNo} has been submitted under Form v${fv.versionNumber}.`,
-            `SUBMIT:${appId}:EMAIL`,
-          );
-        }
 
         return { ok: true, applicationId: appId, applicationNo: appNo };
       },
@@ -1301,7 +855,6 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
         const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
         const app = get().applications.find((a) => a.id === appId);
         if (!app) return;
-        const doc = app.documents.find((d) => d.docKey === docKey);
         set((st) => ({
           applications: st.applications.map((a) =>
             a.id === appId
@@ -1321,177 +874,6 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
                 }
               : a,
           ),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'DOC_VERIFICATION_OFFICER',
-              action: `DOCUMENT_${status}`,
-              timestamp: now,
-              previousValue: doc?.status,
-              newValue: status,
-              remarks: `${doc?.label ?? docKey}: ${remarks}`,
-            },
-            ...st.auditLogs,
-          ],
-        }));
-
-        if (status === 'REJECTED' || status === 'REUPLOAD_REQUIRED') {
-          get().sendNotificationEvent(
-            'DOCUMENT_REJECTED',
-            appId,
-            app.father.phone || app.primaryPhone,
-            'WHATSAPP',
-            'Document Correction Required',
-            `Hello, document "${doc?.label ?? docKey}" for ${app.applicationNo} requires attention: ${remarks}`,
-            `DOC_${status}:${appId}:${docKey}`,
-          );
-        }
-      },
-
-      setEligibility: (appId, status, remarks, by) => {
-        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        const app = get().applications.find((a) => a.id === appId);
-        if (!app) return;
-        set((st) => ({
-          applications: st.applications.map((a) =>
-            a.id === appId
-              ? { ...a, eligibilityStatus: status, eligibilityRemarks: remarks, status: status === 'INELIGIBLE' ? 'INELIGIBLE' : 'ELIGIBLE' }
-              : a,
-          ),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'ACADEMIC_COORDINATOR',
-              action: 'ELIGIBILITY_UPDATED',
-              timestamp: now,
-              previousValue: app.eligibilityStatus,
-              newValue: status,
-              remarks,
-            },
-            ...st.auditLogs,
-          ],
-        }));
-      },
-
-      scheduleExamAndEnterMarks: (appId, examDate, score, by) => {
-        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        const app = get().applications.find((a) => a.id === appId);
-        if (!app) return;
-        const hallTicketNo = app.hallTicketNo ?? `HT-2026-${400 + Math.floor(Math.random() * 500)}`;
-        set((st) => ({
-          applications: st.applications.map((a) =>
-            a.id === appId ? { ...a, entranceExamDate: examDate, entranceScore: score, hallTicketNo } : a,
-          ),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'EXAMINATION_OFFICER',
-              action: 'ENTRANCE_MARKS_RECORDED',
-              timestamp: now,
-              newValue: `Score: ${score}/100 (Hall Ticket ${hallTicketNo})`,
-              remarks: `Exam date ${examDate}`,
-            },
-            ...st.auditLogs,
-          ],
-        }));
-      },
-
-      scheduleInterviewAndScore: (appId, interviewDate, panel, score, remarks, by) => {
-        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        const app = get().applications.find((a) => a.id === appId);
-        if (!app) return;
-        const compositeRank = Math.max(1, Math.round((100 - (app.entranceScore ?? 75)) * 0.5 + (20 - score)));
-        set((st) => ({
-          applications: st.applications.map((a) =>
-            a.id === appId
-              ? { ...a, interviewDate, interviewPanel: panel, interviewScore: score, interviewRemarks: remarks, meritRank: compositeRank }
-              : a,
-          ),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'ACADEMIC_COORDINATOR',
-              action: 'INTERVIEW_EVALUATED',
-              timestamp: now,
-              newValue: `${score}/20 • Merit Rank #${compositeRank}`,
-              remarks,
-            },
-            ...st.auditLogs,
-          ],
-        }));
-      },
-
-      sendAdmissionOffer: (appId, by) => {
-        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        const app = get().applications.find((a) => a.id === appId);
-        if (!app) return;
-        set((st) => ({
-          applications: st.applications.map((a) =>
-            a.id === appId
-              ? { ...a, offerStatus: 'SENT', offerSentAt: now.split(' ')[0], offerExpiresAt: '2026-12-15', status: 'OFFER_SENT' }
-              : a,
-          ),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'ADMISSION_MANAGER',
-              action: 'ADMISSION_OFFER_SENT',
-              timestamp: now,
-              newValue: 'OFFER_SENT',
-              remarks: 'Valid until 2026-12-15',
-            },
-            ...st.auditLogs,
-          ],
-        }));
-        get().sendNotificationEvent(
-          'ADMISSION_OFFER_SENT',
-          appId,
-          app.email,
-          'EMAIL',
-          `Admission Offer for ${app.firstChoiceStream}`,
-          `Congratulations ${app.fullName}! Accept your offer before 2026-12-15.`,
-          `OFFER_SENT:${appId}`,
-        );
-      },
-
-      respondToOffer: (appId, accept, by) => {
-        const now = new Date().toISOString().slice(0, 16).replace('T', ' ');
-        const app = get().applications.find((a) => a.id === appId);
-        if (!app) return;
-        set((st) => ({
-          applications: st.applications.map((a) =>
-            a.id === appId
-              ? { ...a, offerStatus: accept ? 'ACCEPTED' : 'DECLINED', status: accept ? 'OFFER_ACCEPTED' : 'REJECTED' }
-              : a,
-          ),
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'Applicant / Manager',
-              action: accept ? 'OFFER_ACCEPTED' : 'OFFER_DECLINED',
-              timestamp: now,
-              newValue: accept ? 'OFFER_ACCEPTED' : 'REJECTED',
-            },
-            ...st.auditLogs,
-          ],
         }));
       },
 
@@ -1562,31 +944,7 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
             },
             ...s.payments,
           ],
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId,
-              applicationNo: app.applicationNo,
-              user: 'Accounts Desk',
-              userRole: 'ACCOUNTANT',
-              action: 'PAYMENT_RECORDED',
-              timestamp: now,
-              newValue: `INR ${netPayableINR.toLocaleString('en-IN')} (${receiptNo})`,
-              remarks: `${feeHead} via ${mode}`,
-            },
-            ...s.auditLogs,
-          ],
         }));
-
-        get().sendNotificationEvent(
-          'PAYMENT_SUCCESSFUL',
-          applicationId,
-          app.email,
-          'IN_APP',
-          `Fee Receipt ${receiptNo}`,
-          `Payment of ₹${netPayableINR.toLocaleString('en-IN')} received for ${app.applicationNo}.`,
-          `PAY:${idempotencyKey}`,
-        );
 
         return { ok: true, receiptNo };
       },
@@ -1617,7 +975,7 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
           }),
         })),
 
-      confirmFinalAdmission: (appId, by) => {
+      confirmFinalAdmission: (appId, _by) => {
         const st = get();
         const app = st.applications.find((a) => a.id === appId);
         if (!app) return { ok: false, error: 'Application not found.' };
@@ -1705,80 +1063,9 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
             },
             ...s.confirmedStudentAccounts,
           ],
-          auditLogs: [
-            {
-              id: `aud-${Date.now()}`,
-              applicationId: appId,
-              applicationNo: app.applicationNo,
-              user: by,
-              userRole: 'COLLEGE_ADMIN',
-              action: 'ADMISSION_CONFIRMED_AND_STUDENT_CREATED',
-              timestamp: now,
-              previousValue: 'OFFER_ACCEPTED',
-              newValue: `${admissionNo} (${studentId}) • ${hostelRoom}`,
-              remarks: 'Created official student profile, parent/student accounts & hostel bed.',
-            },
-            ...s.auditLogs,
-          ],
         }));
 
-        get().sendNotificationEvent(
-          'ADMISSION_CONFIRMED',
-          appId,
-          app.email,
-          'EMAIL',
-          `Welcome to Nalanda Residential College — ${admissionNo}`,
-          `Student ID: ${studentId}, Roll No: ${rollNo}, Login: ${studentLogin}, Hostel: ${hostelRoom}.`,
-          `CONFIRMED:${appId}:EMAIL`,
-        );
-
         return { ok: true, admissionNo, studentId };
-      },
-
-      sendNotificationEvent: (event, applicationId, recipient, channel, subject, message, dedupeKey) =>
-        set((st) => {
-          if (st.communications.some((c) => c.dedupeKey === dedupeKey)) {
-            return st; // Prevent duplicate notifications for repeated events
-          }
-          return {
-            communications: [
-              {
-                id: `com-${Date.now()}-${Math.floor(Math.random() * 100)}`,
-                dedupeKey,
-                event,
-                applicationId,
-                recipient,
-                channel,
-                subject,
-                message,
-                status: 'DELIVERED',
-                timestamp: new Date().toISOString().slice(0, 16).replace('T', ' '),
-              },
-              ...st.communications,
-            ],
-          };
-        }),
-
-      retryCommunication: (commId) =>
-        set((st) => ({
-          communications: st.communications.map((c) => (c.id === commId ? { ...c, status: 'DELIVERED' } : c)),
-        })),
-
-      toggleRolePermission: (role, perm) =>
-        set((st) => {
-          const cur = st.rolePermissions[role] ?? [];
-          const has = cur.includes(perm);
-          return {
-            rolePermissions: {
-              ...st.rolePermissions,
-              [role]: has ? cur.filter((p) => p !== perm) : [...cur, perm],
-            },
-          };
-        }),
-
-      hasPermission: (role, perm) => {
-        const list = get().rolePermissions[role] ?? [];
-        return list.includes(perm);
       },
     }),
     {
