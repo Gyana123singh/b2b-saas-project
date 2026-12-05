@@ -46,6 +46,7 @@ import {
 import { IndustryType } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
 import { useAuthStore } from '@/store/auth-store';
+import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 
 interface INavItem {
   label: string;
@@ -73,7 +74,6 @@ const SUPER_ADMIN_NAV: INavGroup[] = [
     group: 'INDUSTRY CONTROL CENTER',
     items: [
       { label: 'Universal Industry Hub', href: '/super-admin/industries', icon: FolderTree, badge: '6 Core', badgeColor: 'bg-indigo-500/20 text-indigo-400' },
-      { label: '+ Create New Industry', href: '/super-admin/industries?create=1', icon: Plus, badge: 'WIZARD', badgeColor: 'bg-emerald-500/20 text-emerald-400' },
       { label: 'Education & Institution Hub', href: '/super-admin/education', icon: GraduationCap, badge: 'ERP+SIS+LMS', badgeColor: 'bg-emerald-500/20 text-emerald-400' },
       { label: 'Module Registry', href: '/super-admin/modules', icon: Layers, badge: '48' },
       { label: 'Feature Registry', href: '/super-admin/features', icon: Sliders, badge: '184' },
@@ -85,7 +85,8 @@ const SUPER_ADMIN_NAV: INavGroup[] = [
   {
     group: 'BUSINESS MANAGEMENT',
     items: [
-      { label: 'Tenants Directory', href: '/super-admin/tenants', icon: Users, badge: '342' },
+      { label: 'Companies & Tenants', href: '/super-admin/tenants', icon: Users, badge: '342' },
+      { label: '+ Create Company', href: '/super-admin/tenants?create=1', icon: Plus, badge: 'NEW', badgeColor: 'bg-emerald-500/20 text-emerald-400' },
       { label: 'White-Label & Domains', href: '/super-admin/white-label', icon: Globe, badge: 'DOMAINS', badgeColor: 'bg-emerald-500/20 text-emerald-400' },
       { label: 'Custom Feature Requests', href: '/super-admin/feature-requests', icon: Sparkles, badge: '14 Pending', badgeColor: 'bg-amber-500/20 text-amber-400' },
       { label: 'Tenant Workspace Preview', href: '/super-admin/workspace-preview', icon: ExternalLink },
@@ -133,6 +134,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   const [selectedIndustry, setSelectedIndustry] = useState<IndustryType>(IndustryType.REAL_ESTATE);
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [showCreateCompanyModal, setShowCreateCompanyModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
   // Shortcut Cmd+K / Ctrl+K
@@ -267,12 +269,12 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
                   })}
                   <div className="pt-1.5 mt-1.5 border-t border-slate-800">
                     <Link
-                      href="/super-admin/industries?create=1"
+                      href="/super-admin/industries"
                       onClick={() => setShowIndustryDropdown(false)}
-                      className="w-full p-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                      className="w-full p-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-bold flex items-center justify-center gap-1.5 transition"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Create New Industry</span>
+                      <FolderTree className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>Open Industry Hub</span>
                     </Link>
                   </div>
                 </div>
@@ -410,13 +412,14 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
               </kbd>
             </button>
 
-            <Link
-              href="/super-admin/industries?create=1"
+            <button
+              type="button"
+              onClick={() => setShowCreateCompanyModal(true)}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/25 transition"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Create Industry</span>
-            </Link>
+              <span>Create Company</span>
+            </button>
 
             <Link
               href="/super-admin/industries"
@@ -454,6 +457,18 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
           {children}
         </main>
       </div>
+
+      {/* CREATE COMPANY MODAL */}
+      {showCreateCompanyModal && (
+        <CreateCompanyModal
+          defaultIndustry={selectedIndustry}
+          onClose={() => setShowCreateCompanyModal(false)}
+          onCreated={(tenant) => {
+            setShowCreateCompanyModal(false);
+            router.push(`/super-admin/tenants?created=${encodeURIComponent(tenant.name)}`);
+          }}
+        />
+      )}
 
       {/* COMMAND PALETTE MODAL */}
       {showCommandPalette && (

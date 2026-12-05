@@ -23,6 +23,7 @@ import {
 import { z } from 'zod';
 import { INDUSTRY_REGISTRY, INDUSTRY_ROLES } from '@/config/industry-config';
 import { buildDefaultTenantBranding } from '@/lib/white-label';
+import { registerLocalAccountCredential } from '@/lib/unified-auth';
 import { apiClient } from '@/lib/api-client';
 
 const BRANDING_STORAGE_KEY = 'businessos-web-whitelabel-v1';
@@ -76,7 +77,12 @@ function writeStoredOrgMap(map: Record<string, StoredOrgBundle>) {
 }
 
 function isLiveApiToken(token?: string | null): boolean {
-  return Boolean(token && token !== 'demo-mock-access-token' && token !== 'mock');
+  return Boolean(
+    token &&
+      token !== 'demo-mock-access-token' &&
+      token !== 'super-admin-env-session' &&
+      token !== 'mock'
+  );
 }
 
 interface AuthState {
@@ -914,7 +920,11 @@ export const useAuthStore = create<AuthState>()(
       settings: {
         plan: targetPlan.name,
         branch: input.branchName || 'Main Headquarters',
+        branchCode: (input.branchCode || 'HQ').toUpperCase(),
         industryBlueprintName: blueprint?.name,
+        ownerName: `${input.ownerFirstName} ${input.ownerLastName}`.trim(),
+        ownerEmail: input.ownerEmail,
+        isNewlyProvisioned: true,
       },
       createdAt: now,
       updatedAt: now,
@@ -930,6 +940,15 @@ export const useAuthStore = create<AuthState>()(
       isActive: true,
       joinedAt: now,
     };
+
+    registerLocalAccountCredential({
+      email: input.ownerEmail,
+      password: input.ownerPassword,
+      firstName: input.ownerFirstName,
+      lastName: input.ownerLastName,
+      tenant: newTenant,
+      membership: newMembership,
+    });
 
     const customStored = readJsonStorage<{ tenant: ITenant; membership: ITenantMembership }[]>(
       CUSTOM_TENANTS_STORAGE_KEY,

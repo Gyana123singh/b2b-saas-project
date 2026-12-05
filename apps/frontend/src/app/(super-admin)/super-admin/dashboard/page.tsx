@@ -63,11 +63,11 @@ export default function SuperAdminDashboardPage() {
 
         <div className="flex items-center gap-2.5 flex-wrap">
           <Link
-            href="/super-admin/industries?create=1"
+            href="/super-admin/tenants?create=1"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/25 transition"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>+ Create New Industry</span>
+            <Building2 className="w-3.5 h-3.5" />
+            <span>+ Create Company</span>
           </Link>
           <Link
             href="/super-admin/industries"

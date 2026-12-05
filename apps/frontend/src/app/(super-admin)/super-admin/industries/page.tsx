@@ -38,7 +38,7 @@ import {
 import { ICustomIndustryBlueprint, IndustryType } from '@businessos/shared';
 import { INDUSTRY_REGISTRY, IIndustryDefinition } from '@/config/industry-config';
 import { useIndustryBlueprintStore } from '@/store/industry-blueprint-store';
-import { CreateIndustryWizardModal } from '@/components/super-admin/CreateIndustryWizardModal';
+import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 
 export type IndustryTab =
   | 'OVERVIEW'
@@ -80,7 +80,7 @@ function UniversalIndustryControlCenterInner() {
 
   useEffect(() => {
     if (queryCreate === '1') {
-      setShowCreateIndustryWizard(true);
+      setShowCreateCompanyModal(true);
     }
     if (queryBlueprint) {
       setSelectedCustomCode(queryBlueprint.toUpperCase());
@@ -94,7 +94,8 @@ function UniversalIndustryControlCenterInner() {
 
   const [activeTab, setActiveTab] = useState<IndustryTab>('OVERVIEW');
   const [showIndustrySelector, setShowIndustrySelector] = useState(false);
-  const [showCreateIndustryWizard, setShowCreateIndustryWizard] = useState(false);
+  const [showCreateCompanyModal, setShowCreateCompanyModal] = useState(false);
+  const [createdCompanyName, setCreatedCompanyName] = useState<string | null>(null);
 
   // Modals
   const [showAddFeatureModal, setShowAddFeatureModal] = useState(false);
@@ -270,11 +271,11 @@ function UniversalIndustryControlCenterInner() {
             </div>
 
             <button
-              onClick={() => setShowCreateIndustryWizard(true)}
+              onClick={() => setShowCreateCompanyModal(true)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md transition"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Create New Industry</span>
+              <span>Create Company</span>
             </button>
 
             <button
@@ -306,7 +307,18 @@ function UniversalIndustryControlCenterInner() {
         {publishSuccess && (
           <div className="p-3 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-emerald-300 text-xs flex items-center gap-2 animate-in fade-in">
             <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-            <span>Successfully validated and published {activeDef.name} configuration version v2.4.1 to global cluster!</span>
+            <span>
+              {createdCompanyName ? (
+                <>
+                  Company <strong>{createdCompanyName}</strong> created and provisioned!{' '}
+                  <Link href="/super-admin/tenants" className="underline font-bold text-white ml-1">
+                    View in Companies Directory →
+                  </Link>
+                </>
+              ) : (
+                `Successfully validated and published ${activeDef.name} configuration version v2.4.1 to global cluster!`
+              )}
+            </span>
           </div>
         )}
 
@@ -623,22 +635,26 @@ function UniversalIndustryControlCenterInner() {
         </div>
       )}
 
-      {showCreateIndustryWizard && (
-        <CreateIndustryWizardModal
+      {showCreateCompanyModal && (
+        <CreateCompanyModal
+          defaultIndustry={activeIndustryId}
+          defaultBlueprintCode={selectedBlueprint?.code}
           onClose={() => {
-            setShowCreateIndustryWizard(false);
+            setShowCreateCompanyModal(false);
             if (queryCreate === '1') {
               router.replace('/super-admin/industries');
             }
           }}
-          onCreated={(bp) => {
-            setShowCreateIndustryWizard(false);
-            setSelectedCustomCode(bp.code);
-            setActiveIndustryId(bp.baseIndustry);
+          onCreated={(tenant) => {
+            setShowCreateCompanyModal(false);
+            setCreatedCompanyName(tenant.name);
             setPublishSuccess(true);
-            setTimeout(() => setPublishSuccess(false), 3500);
+            setTimeout(() => {
+              setPublishSuccess(false);
+              setCreatedCompanyName(null);
+            }, 5000);
             if (queryCreate === '1') {
-              router.replace(`/super-admin/industries?blueprint=${encodeURIComponent(bp.code)}`);
+              router.replace('/super-admin/industries');
             }
           }}
         />

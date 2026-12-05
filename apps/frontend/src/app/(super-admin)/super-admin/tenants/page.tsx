@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Building2,
   Search,
@@ -33,8 +33,14 @@ import {
   Activity,
   Globe,
   ShieldCheck,
+  Plus,
+  MapPin,
+  Mail,
+  Phone,
+  FileText,
 } from 'lucide-react';
 import {
+  formatOrganizationAddress,
   IndustryType,
   resolveTenantEntitlements,
   SubscriptionStatus,
@@ -44,6 +50,7 @@ import { INDUSTRY_REGISTRY } from '@/config/industry-config';
 import { useAuthStore } from '@/store/auth-store';
 import { useSubscriptionStore } from '@/store/subscription-store';
 import { useIndustryBlueprintStore } from '@/store/industry-blueprint-store';
+import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 import { apiClient } from '@/lib/api-client';
 
 interface TenantRecord {
@@ -66,6 +73,19 @@ interface TenantRecord {
     name: string;
     email: string;
   };
+  legalName?: string;
+  officialEmail?: string;
+  supportPhone?: string;
+  website?: string;
+  taxIdentifier?: string;
+  affiliationCode?: string;
+  signatoryName?: string;
+  signatoryTitle?: string;
+  addressSummary?: string;
+  companySize?: string;
+  currency?: string;
+  timezone?: string;
+  branchName?: string;
   customModules: string[];
   createdAt: string;
 }
@@ -221,8 +241,12 @@ const INITIAL_TENANTS: TenantRecord[] = [
   },
 ];
 
-export default function SuperAdminTenantsPage() {
+function SuperAdminTenantsInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryCreate = searchParams.get('create');
+  const queryCreated = searchParams.get('created');
+
   const { switchIndustry, availableTenants, tokens, hydrateBranding } = useAuthStore();
   const { plans, tenantAssignments, hydrate: hydratePlans, assignTenantSubscription } =
     useSubscriptionStore();
@@ -234,6 +258,10 @@ export default function SuperAdminTenantsPage() {
   const [search, setSearch] = useState('');
   const [industryFilter, setIndustryFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [showCreateCompanyModal, setShowCreateCompanyModal] = useState(queryCreate === '1');
+  const [createdCompanyBanner, setCreatedCompanyBanner] = useState<string | null>(
+    queryCreated ? `Company "${queryCreated}" created and provisioned successfully.` : null
+  );
 
   // Selected Tenant Drawer & Plan Editor State
   const [selectedTenantId, setSelectedTenantId] = useState<string | null>(null);
@@ -250,10 +278,25 @@ export default function SuperAdminTenantsPage() {
   const [migrationSuccess, setMigrationSuccess] = useState(false);
 
   useEffect(() => {
+    if (queryCreate === '1') {
+      setShowCreateCompanyModal(true);
+    }
+    if (queryCreated) {
+      setCreatedCompanyBanner(`Company "${queryCreated}" created and provisioned successfully.`);
+      const timer = setTimeout(() => setCreatedCompanyBanner(null), 6000);
+      return () => clearTimeout(timer);
+    }
+  }, [queryCreate, queryCreated]);
+
+  useEffect(() => {
     hydratePlans();
     hydrateBranding();
     hydrateBlueprints();
-    if (tokens?.accessToken && tokens.accessToken !== 'demo-mock-access-token') {
+    if (
+      tokens?.accessToken &&
+      tokens.accessToken !== 'demo-mock-access-token' &&
+      tokens.accessToken !== 'super-admin-env-session'
+    ) {
       apiClient
         .get('/super-admin/tenants?limit=50')
         .then((res) => {
@@ -280,6 +323,19 @@ export default function SuperAdminTenantsPage() {
                   : 'Tenant Owner',
                 email: t.ownerId?.email || t.organizationProfile?.officialEmail || 'admin@tenant.com',
               },
+              legalName: t.organizationProfile?.legalName,
+              officialEmail: t.organizationProfile?.officialEmail,
+              supportPhone: t.organizationProfile?.supportPhone,
+              website: t.website,
+              taxIdentifier: t.taxIdentifier || t.organizationProfile?.registrationCode,
+              affiliationCode: t.organizationProfile?.affiliationCode,
+              signatoryName: t.organizationProfile?.signatoryName,
+              signatoryTitle: t.organizationProfile?.signatoryTitle,
+              addressSummary: formatOrganizationAddress(t.organizationProfile?.address),
+              companySize: t.securityPolicy?.companySize,
+              currency: t.currency,
+              timezone: t.timezone,
+              branchName: t.settings?.branch,
               customModules: t.enabledModules || [],
               createdAt: (t.createdAt || new Date().toISOString()).slice(0, 10),
             }));
@@ -312,15 +368,36 @@ export default function SuperAdminTenantsPage() {
         planCode: ent.planCode,
         planId: ent.planId,
         mrr: assigned?.billingCycle === 'annual' ? Math.round((planObj?.priceAnnual || 0) / 12) : planObj?.priceMonthly || 0,
-        usersCount: 42,
+        usersCount: t.settings?.isNewlyProvisioned ? 1 : 42,
         dbCluster: `cluster.businessos.internal/db_${t.slug.replace(/-/g, '_')}`,
-        storageMb: 1850,
+        storageMb: t.settings?.isNewlyProvisioned ? 128 : 1850,
         customDomain: t.customDomain || t.branding?.customDomain,
         domainVerified: Boolean(t.branding?.domainVerified),
         owner: {
-          name: pair.membership?.title || 'Workspace Owner',
-          email: t.organizationProfile?.officialEmail || t.branding?.supportEmail || `owner@${t.slug}.com`,
+          name:
+            t.settings?.ownerName ||
+            t.organizationProfile?.signatoryName ||
+            pair.membership?.title ||
+            'Workspace Owner',
+          email:
+            t.settings?.ownerEmail ||
+            t.organizationProfile?.officialEmail ||
+            t.branding?.supportEmail ||
+            `owner@${t.slug}.com`,
         },
+        legalName: t.organizationProfile?.legalName,
+        officialEmail: t.organizationProfile?.officialEmail,
+        supportPhone: t.organizationProfile?.supportPhone,
+        website: t.website,
+        taxIdentifier: t.taxIdentifier || t.organizationProfile?.registrationCode,
+        affiliationCode: t.organizationProfile?.affiliationCode,
+        signatoryName: t.organizationProfile?.signatoryName,
+        signatoryTitle: t.organizationProfile?.signatoryTitle,
+        addressSummary: formatOrganizationAddress(t.organizationProfile?.address),
+        companySize: t.securityPolicy?.companySize,
+        currency: t.currency,
+        timezone: t.timezone,
+        branchName: t.settings?.branch,
         customModules: t.enabledModules || [],
         createdAt: t.createdAt.slice(0, 10),
       });
@@ -458,19 +535,44 @@ export default function SuperAdminTenantsPage() {
           </div>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex items-center flex-wrap gap-3">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search tenant, slug, owner..."
+              placeholder="Search company, slug, owner..."
               className="pl-9 pr-4 py-2 bg-slate-900 border border-slate-800 rounded-xl text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 w-64"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowCreateCompanyModal(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/25 transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Company</span>
+          </button>
         </div>
       </div>
+
+      {createdCompanyBanner && (
+        <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{createdCompanyBanner}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCreatedCompanyBanner(null)}
+            className="text-emerald-300 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* METRIC KPI TILES */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -837,6 +939,93 @@ export default function SuperAdminTenantsPage() {
                 </Link>
               </div>
 
+              {/* COMPANY PROFILE & REGISTRATION CARD */}
+              {(selectedTenant.legalName ||
+                selectedTenant.officialEmail ||
+                selectedTenant.supportPhone ||
+                selectedTenant.taxIdentifier ||
+                selectedTenant.addressSummary ||
+                selectedTenant.website) && (
+                <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-2.5 text-xs">
+                  <div className="font-semibold text-white flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>Company Profile &amp; Legal Identity</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                    {selectedTenant.legalName && (
+                      <div>
+                        <span className="text-slate-500 block">Legal Name</span>
+                        <span className="text-slate-200 font-medium">{selectedTenant.legalName}</span>
+                      </div>
+                    )}
+                    {selectedTenant.officialEmail && (
+                      <div>
+                        <span className="text-slate-500 block">Official Email</span>
+                        <span className="text-slate-200 font-medium inline-flex items-center gap-1">
+                          <Mail className="w-3 h-3 text-slate-400" />
+                          {selectedTenant.officialEmail}
+                        </span>
+                      </div>
+                    )}
+                    {selectedTenant.supportPhone && (
+                      <div>
+                        <span className="text-slate-500 block">Phone / Helpline</span>
+                        <span className="text-slate-200 font-medium inline-flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          {selectedTenant.supportPhone}
+                        </span>
+                      </div>
+                    )}
+                    {selectedTenant.website && (
+                      <div>
+                        <span className="text-slate-500 block">Website</span>
+                        <span className="text-indigo-300 font-mono truncate block">{selectedTenant.website}</span>
+                      </div>
+                    )}
+                    {selectedTenant.taxIdentifier && (
+                      <div>
+                        <span className="text-slate-500 block">Tax ID / GSTIN</span>
+                        <span className="text-slate-200 font-mono">{selectedTenant.taxIdentifier}</span>
+                      </div>
+                    )}
+                    {selectedTenant.affiliationCode && (
+                      <div>
+                        <span className="text-slate-500 block">Registration / License</span>
+                        <span className="text-slate-200 font-mono">{selectedTenant.affiliationCode}</span>
+                      </div>
+                    )}
+                    {selectedTenant.signatoryName && (
+                      <div>
+                        <span className="text-slate-500 block">Authorized Signatory</span>
+                        <span className="text-slate-200">
+                          {selectedTenant.signatoryName}
+                          {selectedTenant.signatoryTitle ? ` (${selectedTenant.signatoryTitle})` : ''}
+                        </span>
+                      </div>
+                    )}
+                    {(selectedTenant.companySize || selectedTenant.currency) && (
+                      <div>
+                        <span className="text-slate-500 block">Size &amp; Locale</span>
+                        <span className="text-slate-200">
+                          {[selectedTenant.companySize && `${selectedTenant.companySize} staff`, selectedTenant.currency, selectedTenant.timezone]
+                            .filter(Boolean)
+                            .join(' • ')}
+                        </span>
+                      </div>
+                    )}
+                    {selectedTenant.addressSummary && (
+                      <div className="sm:col-span-2">
+                        <span className="text-slate-500 block">Registered Address</span>
+                        <span className="text-slate-200 inline-flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-rose-400 shrink-0" />
+                          {selectedTenant.addressSummary}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* ISOLATION & DB CARD */}
               <div className="bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
                 <div className="flex items-center justify-between text-xs">
@@ -1036,6 +1225,39 @@ export default function SuperAdminTenantsPage() {
           </div>
         </div>
       )}
+      {/* CREATE COMPANY MODAL */}
+      {showCreateCompanyModal && (
+        <CreateCompanyModal
+          onClose={() => {
+            setShowCreateCompanyModal(false);
+            if (queryCreate === '1') {
+              router.replace('/super-admin/tenants');
+            }
+          }}
+          onCreated={(tenant) => {
+            setShowCreateCompanyModal(false);
+            setCreatedCompanyBanner(`Company "${tenant.name}" created and provisioned successfully.`);
+            setTimeout(() => setCreatedCompanyBanner(null), 6000);
+            if (queryCreate === '1') {
+              router.replace('/super-admin/tenants');
+            }
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+export default function SuperAdminTenantsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-12 text-center text-xs text-slate-400">
+          Loading Companies &amp; Tenants Directory...
+        </div>
+      }
+    >
+      <SuperAdminTenantsInner />
+    </Suspense>
   );
 }

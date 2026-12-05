@@ -120,7 +120,12 @@ function writeStoredBlueprints(items: ICustomIndustryBlueprint[]) {
 
 function isLiveApi(): boolean {
   const token = useAuthStore.getState().tokens?.accessToken;
-  return Boolean(token && token !== 'demo-mock-access-token' && token !== 'mock');
+  return Boolean(
+    token &&
+      token !== 'demo-mock-access-token' &&
+      token !== 'super-admin-env-session' &&
+      token !== 'mock'
+  );
 }
 
 interface IndustryBlueprintState {
