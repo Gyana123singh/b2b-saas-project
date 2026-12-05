@@ -21,6 +21,7 @@ const ALL_CAMPUS = requireRoles(
   UserRole.CUSTOMER
 );
 const STAFF_OR_FINANCE = requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN, UserRole.MANAGER, UserRole.EMPLOYEE);
+const PAYROLL_ADMIN_OR_FINANCE = requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN, UserRole.MANAGER);
 const EXEC_APPROVERS = requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN);
 
 router.get('/dashboard-summary', STAFF_OR_FINANCE, FinanceController.dashboardSummary);
@@ -42,7 +43,7 @@ router.patch('/refunds/:refundId/review', EXEC_APPROVERS, FinanceController.revi
 
 router.get('/vendors', STAFF_OR_FINANCE, FinanceController.listVendors);
 router.get('/expenses', STAFF_OR_FINANCE, FinanceController.listExpenses);
-router.get('/payroll/runs', STAFF_OR_FINANCE, FinanceController.listPayrollRuns);
+router.get('/payroll/runs', PAYROLL_ADMIN_OR_FINANCE, FinanceController.listPayrollRuns);
 
 router.get('/gl/statements', STAFF_OR_FINANCE, FinanceController.financialStatements);
 router.post('/gl/journals', STAFF_OR_FINANCE, FinanceController.postJournal);

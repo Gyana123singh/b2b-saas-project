@@ -2,11 +2,16 @@ import { Router } from 'express';
 import { UserRole } from '@businessos/shared';
 import { authGuard } from '../../common/guards/auth.guard';
 import { requireRoles } from '../../common/guards/rbac.guard';
+import { requireAnyModuleAccess } from '../../common/guards/entitlement.guard';
 import { tenantContextMiddleware } from '../../common/middleware/tenant-context.middleware';
 import { StaffController } from './staff.controller';
 
 const router = Router();
-router.use(authGuard, tenantContextMiddleware);
+router.use(
+  authGuard,
+  tenantContextMiddleware,
+  requireAnyModuleAccess(['employees', 'teachers', 'attendance', 'payroll'])
+);
 
 const ADMIN_ONLY = requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN);
 const DIRECTORY_VIEWERS = requireRoles(

@@ -21,17 +21,21 @@ export function tenantIsolationPlugin(schema: Schema) {
     });
   }
 
-  // Pre-find hook to enforce tenant filtering
+  // Pre-find hook to enforce fail-closed tenant filtering
   const applyTenantFilter = function (this: any) {
-    const filter = this.getFilter();
+    const filter = this.getFilter() || {};
     // Bypass only if explicitly requested by platform Super Admin operations
     if (this.options?.bypassTenantFilter === true) {
       return;
     }
 
-    const tenantId = this.options?.tenantContext?.tenantId;
-    if (tenantId) {
-      this.where({ tenantId });
+    const ctxTenantId = this.options?.tenantContext?.tenantId;
+    const effectiveTenantId = ctxTenantId || filter.tenantId;
+    if (!effectiveTenantId) {
+      throw new Error('Tenant isolation violation: query executed without tenantId or tenantContext');
+    }
+    if (ctxTenantId) {
+      this.where({ tenantId: ctxTenantId });
     }
   };
 

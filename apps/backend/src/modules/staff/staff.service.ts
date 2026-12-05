@@ -34,12 +34,62 @@ function assertAdminOrOwner(actor: StaffActorContext) {
   }
 }
 
+export interface StaffViewerScope {
+  userId: string;
+  role: UserRole;
+  branchId?: string;
+}
+
+export function sanitizeStaffForViewer(doc: any, viewer?: StaffViewerScope) {
+  if (!viewer) return doc;
+  const isPrivileged = canManageStaffProvisioning(viewer.role);
+  const isSelf = String(doc.userId) === String(viewer.userId);
+  if (isPrivileged || isSelf) {
+    return doc;
+  }
+  // Redact sensitive salary, tax, KYC, and bank fields from peer/manager directory queries
+  const {
+    basicPay,
+    hra,
+    da,
+    teachingAllowance,
+    hostelDutyAllowance,
+    nightDutyAllowance,
+    transportAllowance,
+    otherEarnings,
+    epfEmployeePct,
+    esiEmployeePct,
+    professionalTax,
+    tdsMonthly,
+    panNumber,
+    aadhaarLast4,
+    epfUan,
+    bankName,
+    bankAccountMasked,
+    ifscCode,
+    personalEmail,
+    alternatePhone,
+    emergencyContactPhone,
+    address,
+    dateOfBirth,
+    ...safePublicProfile
+  } = doc;
+  return {
+    ...safePublicProfile,
+    compensationRedacted: true,
+  };
+}
+
 export class StaffService {
   static async listStaff(
     tenantId: string,
-    filters?: { category?: string; status?: string; search?: string }
+    filters?: { category?: string; status?: string; search?: string },
+    viewer?: StaffViewerScope
   ) {
     const query: any = { tenantId };
+    if (viewer?.branchId) {
+      query.branchId = viewer.branchId;
+    }
     if (filters?.category && filters.category !== 'ALL') {
       query.staffCategory = filters.category;
     }
@@ -56,13 +106,17 @@ export class StaffService {
         { department: rx },
       ];
     }
-    return StaffProfileModel.find(query).sort({ createdAt: -1 }).lean();
+    const rows = await StaffProfileModel.find(query).sort({ createdAt: -1 }).lean();
+    return rows.map((row) => sanitizeStaffForViewer(row, viewer));
   }
 
-  static async getStaffById(tenantId: string, staffId: string) {
+  static async getStaffById(tenantId: string, staffId: string, viewer?: StaffViewerScope) {
     const doc = await StaffProfileModel.findOne({ _id: staffId, tenantId }).lean();
     if (!doc) throw new NotFoundError('Staff / faculty profile not found');
-    return doc;
+    if (viewer?.branchId && doc.branchId && doc.branchId !== viewer.branchId) {
+      throw new ForbiddenError('Access denied: staff profile belongs to another campus branch');
+    }
+    return sanitizeStaffForViewer(doc, viewer);
   }
 
   static async createStaffOrFaculty(

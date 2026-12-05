@@ -25,11 +25,15 @@ export class StaffController {
   static async list(req: Request, res: Response, next: NextFunction) {
     try {
       const { category, status, search } = req.query as Record<string, string>;
-      const data = await StaffService.listStaff(req.tenantContext!.tenantId, {
-        category,
-        status,
-        search,
-      });
+      const data = await StaffService.listStaff(
+        req.tenantContext!.tenantId,
+        { category, status, search },
+        {
+          userId: req.tenantContext!.userId,
+          role: req.tenantContext!.role,
+          branchId: req.tenantContext!.branchId,
+        }
+      );
       sendSuccess(res, data);
     } catch (err) {
       next(err);
@@ -38,7 +42,15 @@ export class StaffController {
 
   static async getOne(req: Request, res: Response, next: NextFunction) {
     try {
-      const data = await StaffService.getStaffById(req.tenantContext!.tenantId, req.params.id);
+      const data = await StaffService.getStaffById(
+        req.tenantContext!.tenantId,
+        req.params.id,
+        {
+          userId: req.tenantContext!.userId,
+          role: req.tenantContext!.role,
+          branchId: req.tenantContext!.branchId,
+        }
+      );
       sendSuccess(res, data);
     } catch (err) {
       next(err);

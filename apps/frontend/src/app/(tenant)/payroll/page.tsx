@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { CalendarCheck, DollarSign, Users } from 'lucide-react';
+import { CalendarCheck, DollarSign, Layers, Users } from 'lucide-react';
 import { IndustryType } from '@businessos/shared';
 import { StaffPayrollStudio } from '@/components/pagarbook/StaffPayrollStudio';
 import { useAuthStore } from '@/store/auth-store';
@@ -40,6 +40,13 @@ export default function PayrollPage() {
           >
             <CalendarCheck className="w-3.5 h-3.5 text-primary" />
             <span>Staff &amp; Student Attendance</span>
+          </Link>
+          <Link
+            href="/hrms-lifecycle"
+            className="px-3.5 py-2 rounded-xl bg-indigo-50 text-primary hover:bg-indigo-100 border border-indigo-200 text-xs font-bold flex items-center gap-1.5"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>HR Lifecycle &amp; Analytics</span>
           </Link>
           <Link
             href="/employees"

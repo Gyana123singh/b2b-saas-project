@@ -32,7 +32,7 @@ import { useStaffDirectoryStore } from '@/store/staff-directory-store';
 import { usePagarBookStore } from '@/store/pagarbook-store';
 import { useAuthStore } from '@/store/auth-store';
 
-type SubTab = 'daily' | 'muster' | 'shifts' | 'leaves';
+type SubTab = 'daily' | 'muster' | 'shifts' | 'leaves' | 'regularizations';
 
 const STATUS_BADGE: Record<PagarStaffAttendanceStatus, { label: string; short: string; cls: string }> = {
   P: { label: 'Present', short: 'P', cls: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
@@ -80,7 +80,35 @@ export function StaffAttendanceStudio() {
     removeHoliday,
     submitStaffLeave,
     reviewStaffLeave,
+    cancelStaffLeave,
+    rosterSwapRequests,
+    requestRosterSwap,
+    reviewRosterSwap,
+    leaveLedger,
+    biometricDevices,
+    registerBiometricDevice,
+    regularizations,
+    submitRegularization,
+    reviewRegularization,
   } = usePagarBookStore();
+
+  const [leaveHalfDay, setLeaveHalfDay] = useState(false);
+  const [leaveHalfSlot, setLeaveHalfSlot] = useState<'FIRST_HALF' | 'SECOND_HALF'>('FIRST_HALF');
+  const [swapStaffId, setSwapStaffId] = useState(tenantProfiles[0]?.id || '');
+  const [swapShiftId, setSwapShiftId] = useState(shifts[1]?.id || shifts[0]?.id || '');
+  const [swapPartnerId, setSwapPartnerId] = useState('');
+  const [swapReason, setSwapReason] = useState('Schedule swap with colleague');
+  const [newDevCode, setNewDevCode] = useState('ESSL-GATE-02');
+  const [newDevLoc, setNewDevLoc] = useState('North Gate Security Desk');
+  const [newShiftBreakMins, setNewShiftBreakMins] = useState(30);
+  const [newShiftBreakPaid, setNewShiftBreakPaid] = useState(true);
+
+  const [regStaffId, setRegStaffId] = useState(tenantProfiles[0]?.id || '');
+  const [regDate, setRegDate] = useState('2026-12-05');
+  const [regType, setRegType] = useState<'MISSED_PUNCH' | 'WRONG_STATUS' | 'LATE_WAIVER' | 'SHIFT_CHANGE'>('MISSED_PUNCH');
+  const [regInTime, setRegInTime] = useState('08:30');
+  const [regOutTime, setRegOutTime] = useState('16:30');
+  const [regReason, setRegReason] = useState('');
 
   const [subTab, setSubTab] = useState<SubTab>('daily');
   const [selectedDate, setSelectedDate] = useState('2026-12-05');
@@ -96,6 +124,8 @@ export function StaffAttendanceStudio() {
   const [kioskTime, setKioskTime] = useState('08:55');
   const [kioskLat, setKioskLat] = useState(String(rules.campusLat));
   const [kioskLng, setKioskLng] = useState(String(rules.campusLng));
+  const [selfieConsent, setSelfieConsent] = useState(true);
+  const [gpsStatusMsg, setGpsStatusMsg] = useState<string | null>(null);
 
   // New Shift form state
   const [newShiftName, setNewShiftName] = useState('');
@@ -169,9 +199,23 @@ export function StaffAttendanceStudio() {
     return { present, late, halfDay, absent, leave, otHours: Math.round(otHours * 10) / 10 };
   }, [tenantProfiles, dayRecordsByStaff]);
 
-  const handleRunKioskPunch = (mode: 'SELFIE_KIOSK' | 'GPS_GEOFENCE') => {
+  const handleRunKioskPunch = async (mode: 'SELFIE_KIOSK' | 'GPS_GEOFENCE') => {
     const target = tenantProfiles.find((p) => p.id === kioskStaffId) || tenantProfiles[0];
     if (!target) return;
+    if (mode === 'SELFIE_KIOSK') {
+      if (!selfieConsent) {
+        setBannerMsg({ ok: false, text: 'Employee biometric/photo consent is required before selfie capture.' });
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+          stream.getTracks().forEach((tr) => tr.stop());
+        } catch {
+          // Camera unavailable in headless or permission-denied environment; continue with flagged notice
+        }
+      }
+    }
     const res = recordGeoOrSelfiePunch({
       profile: target,
       date: selectedDate,
@@ -183,6 +227,24 @@ export function StaffAttendanceStudio() {
       selfieConfidencePct: mode === 'SELFIE_KIOSK' ? 99 : undefined,
     });
     setBannerMsg({ ok: res.ok, text: `${target.fullName}: ${res.message}` });
+  };
+
+  const handleCaptureBrowserGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatusMsg('Browser Geolocation API is unavailable in this environment.');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setKioskLat(pos.coords.latitude.toFixed(6));
+        setKioskLng(pos.coords.longitude.toFixed(6));
+        setGpsStatusMsg(`Captured live coordinates (±${Math.round(pos.coords.accuracy)}m accuracy).`);
+      },
+      (err) => {
+        setGpsStatusMsg(`Location permission/read error: ${err.message}`);
+      },
+      { enableHighAccuracy: true, timeout: 5000 }
+    );
   };
 
   const handleBiometricSync = () => {
@@ -308,8 +370,13 @@ export function StaffAttendanceStudio() {
             { id: 'shifts', label: 'Shifts, Fines & Holidays', icon: Sliders },
             {
               id: 'leaves',
-              label: `Staff Leave Requests (${staffLeaves.filter((l) => l.status === 'PENDING').length})`,
+              label: `Staff Leaves (${staffLeaves.filter((l) => l.status === 'PENDING').length})`,
               icon: Clock,
+            },
+            {
+              id: 'regularizations',
+              label: `Regularization (${regularizations.filter((r) => r.status === 'PENDING').length})`,
+              icon: ShieldCheck,
             },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -387,11 +454,13 @@ export function StaffAttendanceStudio() {
               <div>
                 <h3 className="text-sm font-bold text-ink-primary">
                   {showKiosk === 'SELFIE'
-                    ? 'PagarBook Lens — Live Selfie / Facial Kiosk Verification'
+                    ? 'PagarBook Lens — Selfie / Facial Kiosk Verification (Demo Simulator)'
                     : `PagarBook GPS Geo-Fence Punch (${rules.campusName}, Radius: ${rules.geofenceRadiusMeters}m)`}
                 </h3>
                 <p className="text-[11px] text-ink-secondary">
-                  Automatically applies grace period, late minutes, late fines & overtime calculations.
+                  {showKiosk === 'SELFIE'
+                    ? 'Demo simulator only — requires real webcam MediaStream + liveness provider in production.'
+                    : 'Automatically applies grace period, late minutes, late fines & overtime calculations.'}
                 </p>
               </div>
             </div>
@@ -450,44 +519,65 @@ export function StaffAttendanceStudio() {
             </div>
           </div>
 
+          {showKiosk === 'SELFIE' && (
+            <label className="flex items-center gap-2 pt-1 text-xs text-ink-secondary cursor-pointer">
+              <input
+                type="checkbox"
+                checked={selfieConsent}
+                onChange={(e) => setSelfieConsent(e.target.checked)}
+              />
+              <span>Staff consents to camera frame capture for attendance audit (retention &amp; privacy compliant).</span>
+            </label>
+          )}
+
           {showKiosk === 'GPS' && (
-            <div className="flex flex-wrap items-center gap-3 pt-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-ink-muted font-semibold">Lat:</span>
-                <input
-                  value={kioskLat}
-                  onChange={(e) => setKioskLat(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg border border-line bg-surface-subtle font-mono w-28"
-                />
+            <div className="space-y-2 pt-2 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-ink-muted font-semibold">Lat:</span>
+                  <input
+                    value={kioskLat}
+                    onChange={(e) => setKioskLat(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg border border-line bg-surface-subtle font-mono w-28"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-ink-muted font-semibold">Lng:</span>
+                  <input
+                    value={kioskLng}
+                    onChange={(e) => setKioskLng(e.target.value)}
+                    className="px-2.5 py-1 rounded-lg border border-line bg-surface-subtle font-mono w-28"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCaptureBrowserGps}
+                  className="px-2.5 py-1 rounded-lg bg-indigo-50 text-primary border border-indigo-200 font-semibold"
+                >
+                  Capture Live Device GPS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKioskLat(String(rules.campusLat));
+                    setKioskLng(String(rules.campusLng));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"
+                >
+                  Preset: Inside Campus (0m)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKioskLat(String(rules.campusLat + 0.05));
+                    setKioskLng(String(rules.campusLng + 0.05));
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold"
+                >
+                  Preset: Outside Perimeter (&gt;5km Block Test)
+                </button>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-ink-muted font-semibold">Lng:</span>
-                <input
-                  value={kioskLng}
-                  onChange={(e) => setKioskLng(e.target.value)}
-                  className="px-2.5 py-1 rounded-lg border border-line bg-surface-subtle font-mono w-28"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setKioskLat(String(rules.campusLat));
-                  setKioskLng(String(rules.campusLng));
-                }}
-                className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold"
-              >
-                Preset: Inside Campus (0m)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setKioskLat(String(rules.campusLat + 0.05));
-                  setKioskLng(String(rules.campusLng + 0.05));
-                }}
-                className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-semibold"
-              >
-                Preset: Outside Perimeter (&gt;5km Block Test)
-              </button>
+              {gpsStatusMsg && <div className="text-[11px] text-ink-muted">{gpsStatusMsg}</div>}
             </div>
           )}
         </div>
@@ -830,6 +920,8 @@ export function StaffAttendanceStudio() {
                     endTime: newShiftEnd,
                     targetMinutes: newShiftTargetMins,
                     graceMinutes: newShiftGrace,
+                    breakMinutes: newShiftBreakMins,
+                    isBreakPaid: newShiftBreakPaid,
                     halfDayThresholdMinutes: 240,
                     absentThresholdMinutes: 120,
                     weeklyOffDays: [0],
@@ -861,6 +953,106 @@ export function StaffAttendanceStudio() {
                         </option>
                       ))}
                     </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-line space-y-2 text-xs">
+              <div className="font-bold text-ink-primary">Shift Break Policy (New Templates) &amp; Roster Swaps</div>
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-ink-muted">Break (mins):</span>
+                <input
+                  type="number"
+                  value={newShiftBreakMins}
+                  onChange={(e) => setNewShiftBreakMins(Number(e.target.value))}
+                  className="w-16 px-2 py-1 rounded-lg border border-line bg-surface-subtle font-mono"
+                />
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newShiftBreakPaid}
+                    onChange={(e) => setNewShiftBreakPaid(e.target.checked)}
+                  />
+                  <span>Paid Break</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <select value={swapStaffId} onChange={(e) => setSwapStaffId(e.target.value)} className="px-2 py-1 rounded-lg border border-line bg-surface-subtle">
+                  {tenantProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>{p.fullName}</option>
+                  ))}
+                </select>
+                <select value={swapShiftId} onChange={(e) => setSwapShiftId(e.target.value)} className="px-2 py-1 rounded-lg border border-line bg-surface-subtle">
+                  {shifts.map((s) => (
+                    <option key={s.id} value={s.id}>Target: {s.name}</option>
+                  ))}
+                </select>
+                <select value={swapPartnerId} onChange={(e) => setSwapPartnerId(e.target.value)} className="px-2 py-1 rounded-lg border border-line bg-surface-subtle">
+                  <option value="">No Partner (Reassign Check)</option>
+                  {tenantProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>Swap w/ {p.fullName}</option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => {
+                    const prof = tenantProfiles.find((p) => p.id === swapStaffId) || tenantProfiles[0];
+                    const partner = tenantProfiles.find((p) => p.id === swapPartnerId);
+                    if (!prof) return;
+                    const res = requestRosterSwap({
+                      date: selectedDate,
+                      profile: prof,
+                      requestedShiftId: swapShiftId,
+                      swapWithStaffId: partner?.id,
+                      swapWithStaffName: partner?.fullName,
+                      reason: swapReason,
+                    });
+                    setBannerMsg({ ok: res.ok, text: res.ok ? `Requested shift swap for ${prof.fullName}.` : (res.error || 'Conflict detected') });
+                  }}
+                  className="px-3 py-1 rounded-lg bg-indigo-600 text-white font-bold"
+                >
+                  Request Shift Swap
+                </button>
+              </div>
+              {rosterSwapRequests.map((sw) => (
+                <div key={sw.id} className="p-2 rounded-xl bg-surface-subtle border border-line flex items-center justify-between gap-2">
+                  <span>{sw.staffName} ({sw.date}) &bull; {sw.status}</span>
+                  {sw.status === 'PENDING' && (
+                    <div className="flex gap-1">
+                      <button onClick={() => reviewRosterSwap(sw.id, 'APPROVED', actorName)} className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">Approve</button>
+                      <button onClick={() => reviewRosterSwap(sw.id, 'REJECTED', actorName)} className="px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold">Reject</button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-line space-y-2 text-xs">
+              <div className="font-bold text-ink-primary">Biometric Device Registry &amp; Sync Health ({biometricDevices.length})</div>
+              <div className="flex gap-2">
+                <input value={newDevCode} onChange={(e) => setNewDevCode(e.target.value)} className="w-32 px-2 py-1 rounded-lg border border-line bg-surface-subtle font-mono" />
+                <input value={newDevLoc} onChange={(e) => setNewDevLoc(e.target.value)} className="flex-1 px-2 py-1 rounded-lg border border-line bg-surface-subtle" />
+                <button
+                  onClick={() =>
+                    registerBiometricDevice({
+                      deviceCode: newDevCode,
+                      vendorAdapter: 'ESSL_BIOTIME',
+                      locationName: newDevLoc,
+                      healthStatus: 'ONLINE',
+                    })
+                  }
+                  className="px-3 py-1 rounded-lg bg-slate-900 text-white font-bold"
+                >
+                  Register
+                </button>
+              </div>
+              <div className="divide-y divide-line">
+                {biometricDevices.map((d) => (
+                  <div key={d.id} className="py-1.5 flex items-center justify-between">
+                    <span><strong className="font-mono">{d.deviceCode}</strong> ({d.vendorAdapter}) &bull; {d.locationName}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold text-[10px]">
+                      {d.healthStatus} &bull; {d.totalSynced} synced ({d.duplicatesSkipped} dup)
+                    </span>
                   </div>
                 ))}
               </div>
@@ -1059,6 +1251,26 @@ export function StaffAttendanceStudio() {
                   <input type="date" value={leaveTo} onChange={(e) => setLeaveTo(e.target.value)} className="w-full px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-mono" />
                 </div>
               </div>
+              <div className="flex flex-wrap items-center gap-3 py-1">
+                <label className="flex items-center gap-1.5 cursor-pointer font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={leaveHalfDay}
+                    onChange={(e) => setLeaveHalfDay(e.target.checked)}
+                  />
+                  <span>Half-Day Leave (0.5d)</span>
+                </label>
+                {leaveHalfDay && (
+                  <select
+                    value={leaveHalfSlot}
+                    onChange={(e) => setLeaveHalfSlot(e.target.value as 'FIRST_HALF' | 'SECOND_HALF')}
+                    className="px-2 py-1 rounded-lg border border-line bg-surface-subtle text-[11px]"
+                  >
+                    <option value="FIRST_HALF">First Half (Morning)</option>
+                    <option value="SECOND_HALF">Second Half (Afternoon)</option>
+                  </select>
+                )}
+              </div>
               <textarea
                 rows={2}
                 value={leaveReason}
@@ -1076,7 +1288,9 @@ export function StaffAttendanceStudio() {
                     department: prof.department,
                     leaveType,
                     fromDate: leaveFrom,
-                    toDate: leaveTo,
+                    toDate: leaveHalfDay ? leaveFrom : leaveTo,
+                    isHalfDay: leaveHalfDay,
+                    halfDaySlot: leaveHalfDay ? leaveHalfSlot : undefined,
                     reason: leaveReason.trim(),
                   });
                   if (!res.ok) setBannerMsg({ ok: false, text: res.error || 'Leave submit failed' });
@@ -1131,6 +1345,138 @@ export function StaffAttendanceStudio() {
                       </button>
                       <button
                         onClick={() => reviewStaffLeave(lv.id, 'REJECTED', actorName)}
+                        className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-bold"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
+                  {lv.status === 'APPROVED' && (
+                    <button
+                      onClick={() => cancelStaffLeave(lv.id, actorName)}
+                      className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 font-bold shrink-0"
+                    >
+                      Cancel &amp; Restore Balance
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {leaveLedger.length > 0 && (
+              <div className="pt-3 border-t border-line space-y-1.5">
+                <div className="font-bold text-ink-primary">Leave Balance Transaction Ledger</div>
+                {leaveLedger.slice(0, 6).map((lg) => (
+                  <div key={lg.id} className="text-[11px] flex justify-between text-ink-secondary">
+                    <span>{lg.staffName} &bull; {lg.leaveType} [{lg.txType}] &bull; {lg.notes}</span>
+                    <span className="font-mono font-bold">{lg.deltaDays > 0 ? `+${lg.deltaDays}` : lg.deltaDays}d (Bal: {lg.balanceAfter}d)</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: ATTENDANCE REGULARIZATION & AUDIT TRAIL */}
+      {subTab === 'regularizations' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+          <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3">
+            <h3 className="text-sm font-bold text-ink-primary">Request Attendance Correction</h3>
+            <select
+              value={regStaffId}
+              onChange={(e) => setRegStaffId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle"
+            >
+              {tenantProfiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName}
+                </option>
+              ))}
+            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="date" value={regDate} onChange={(e) => setRegDate(e.target.value)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <select value={regType} onChange={(e) => setRegType(e.target.value as any)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle">
+                <option value="MISSED_PUNCH">Missed Punch</option>
+                <option value="WRONG_STATUS">Wrong Status</option>
+                <option value="LATE_WAIVER">Late Waiver</option>
+                <option value="SHIFT_CHANGE">Shift Correction</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="time" value={regInTime} onChange={(e) => setRegInTime(e.target.value)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <input type="time" value={regOutTime} onChange={(e) => setRegOutTime(e.target.value)} className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-mono" />
+            </div>
+            <textarea
+              rows={2}
+              value={regReason}
+              onChange={(e) => setRegReason(e.target.value)}
+              placeholder="Reason for missed punch or late waiver..."
+              className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle"
+            />
+            <button
+              onClick={() => {
+                const prof = tenantProfiles.find((p) => p.id === regStaffId) || tenantProfiles[0];
+                if (!prof || !regReason.trim()) return;
+                const res = submitRegularization({
+                  staffId: prof.id,
+                  staffName: prof.fullName,
+                  department: prof.department,
+                  date: regDate,
+                  requestType: regType,
+                  requestedInTime: regInTime,
+                  requestedOutTime: regOutTime,
+                  requestedStatus: 'P',
+                  reason: regReason.trim(),
+                });
+                if (!res.ok) setBannerMsg({ ok: false, text: res.error || 'Cannot regularize locked month' });
+                else {
+                  setRegReason('');
+                  setBannerMsg({ ok: true, text: `Submitted regularization request for ${prof.fullName} (${regDate}).` });
+                }
+              }}
+              className="w-full py-2 rounded-xl bg-primary text-white font-bold"
+            >
+              Submit Correction Request
+            </button>
+          </div>
+
+          <div className="lg:col-span-2 bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3">
+            <h3 className="text-sm font-bold text-ink-primary">Regularization Queue &amp; Audit Snapshots</h3>
+            <div className="divide-y divide-line">
+              {regularizations.map((reg) => (
+                <div key={reg.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-ink-primary flex items-center gap-2">
+                      <span>{reg.staffName}</span>
+                      <span className="px-2 py-0.5 rounded bg-surface-subtle border border-line font-mono text-[10px]">
+                        {reg.date} &bull; {reg.requestType}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        reg.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : reg.status === 'REJECTED' ? 'bg-rose-50 text-rose-700' : 'bg-amber-50 text-amber-700'
+                      }`}>
+                        {reg.status}
+                      </span>
+                    </div>
+                    <div className="text-ink-secondary mt-0.5">
+                      Requested: {reg.requestedInTime || '--:--'} - {reg.requestedOutTime || '--:--'} &bull; &ldquo;{reg.reason}&rdquo;
+                    </div>
+                    {reg.auditBeforeSnapshot && (
+                      <div className="text-[10px] font-mono text-ink-muted mt-0.5">
+                        Before: {reg.auditBeforeSnapshot.status || 'NONE'} (Fine {currency}{reg.auditBeforeSnapshot.fineAmount || 0})
+                        {reg.auditAfterSnapshot ? ` -> After: ${reg.auditAfterSnapshot.status} (Fine ${currency}${reg.auditAfterSnapshot.fineAmount || 0})` : ''}
+                      </div>
+                    )}
+                  </div>
+                  {reg.status === 'PENDING' && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => reviewRegularization(reg.id, 'APPROVED', actorName)}
+                        className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold"
+                      >
+                        Approve &amp; Update
+                      </button>
+                      <button
+                        onClick={() => reviewRegularization(reg.id, 'REJECTED', actorName)}
                         className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-bold"
                       >
                         Reject

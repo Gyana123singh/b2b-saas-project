@@ -2,35 +2,52 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   calculateDistanceMeters,
+  calculateFullAndFinalSettlement,
   calculatePagarBookPayrollLine,
   calculateStudentAttendanceSummary,
+  detectShiftOverlap,
   evaluateStaffPunch,
   getDaysInMonth,
+  UserRole,
   type IStaffFacultyProfile,
   type PagarAttendanceAutomationRules,
   type PagarAttendanceCaptureMode,
+  type PagarAttendanceRegularization,
+  type PagarBiometricDeviceItem,
   type PagarDisbursementMode,
   type PagarDispatchNotificationLog,
+  type PagarExitSettlementRecord,
   type PagarIndustryScope,
+  type PagarLeaveLedgerRecord,
+  type PagarLeavePolicyRule,
   type PagarLeaveType,
   type PagarMonthCalculationMode,
+  type PagarOnboardingRecord,
   type PagarPayrollCycleRun,
+  type PagarPayrollRunStage,
+  type PagarReimbursementClaim,
+  type PagarRosterSwapRequest,
   type PagarSalaryBasis,
+  type PagarSalaryRevisionRecord,
   type PagarShiftConfig,
   type PagarStaffAdvanceLoan,
   type PagarStaffAttendanceRecord,
   type PagarStaffAttendanceStatus,
   type PagarStaffCompensationConfig,
   type PagarStaffLeaveRequest,
+  type PagarStatutoryComplianceConfig,
   type PagarStudentAttendanceEntry,
   type PagarStudentDirectoryItem,
   type PagarStudentLeaveApplication,
+  type PagarTeacherSubstitutionEntry,
+  type PagarWardenDutyHandover,
   type PagarWorkBasisEntry,
   type StudentAttendanceCode,
   type StudentAttendanceOverallSummary,
 } from '@businessos/shared';
 import { useStaffDirectoryStore } from './staff-directory-store';
 import { useWebCampusStore } from './campus-store';
+import { hrmsApi } from '@/lib/hrms-api';
 
 export interface PagarHolidayItem {
   id: string;
@@ -63,6 +80,19 @@ export interface PagarBookState {
   staffAdvances: PagarStaffAdvanceLoan[];
   payrollRuns: PagarPayrollCycleRun[];
   dispatchLogs: PagarDispatchNotificationLog[];
+  // Regularization, Reimbursements & Lifecycle Extensions
+  regularizations: PagarAttendanceRegularization[];
+  reimbursements: PagarReimbursementClaim[];
+  statutoryConfig: PagarStatutoryComplianceConfig;
+  leavePolicies: PagarLeavePolicyRule[];
+  onboardingRecords: PagarOnboardingRecord[];
+  salaryRevisions: PagarSalaryRevisionRecord[];
+  exitSettlements: PagarExitSettlementRecord[];
+  teacherSubstitutions: PagarTeacherSubstitutionEntry[];
+  wardenHandovers: PagarWardenDutyHandover[];
+  rosterSwapRequests: PagarRosterSwapRequest[];
+  leaveLedger: PagarLeaveLedgerRecord[];
+  biometricDevices: PagarBiometricDeviceItem[];
 
   // Student-Side Attendance & Leave Sync
   schoolStudents: PagarStudentDirectoryItem[];
@@ -119,9 +149,24 @@ export interface PagarBookState {
     leaveType: PagarLeaveType;
     fromDate: string;
     toDate: string;
+    isHalfDay?: boolean;
+    halfDaySlot?: 'FIRST_HALF' | 'SECOND_HALF';
     reason: string;
   }) => { ok: boolean; error?: string };
   reviewStaffLeave: (leaveId: string, decision: 'APPROVED' | 'REJECTED', reviewer: string) => void;
+  cancelStaffLeave: (leaveId: string, actor: string) => void;
+  runYearEndCarryForward: (profiles: IStaffFacultyProfile[]) => number;
+  requestRosterSwap: (input: {
+    date: string;
+    profile: IStaffFacultyProfile;
+    requestedShiftId: string;
+    swapWithStaffId?: string;
+    swapWithStaffName?: string;
+    reason: string;
+  }) => { ok: boolean; error?: string };
+  reviewRosterSwap: (swapId: string, decision: 'APPROVED' | 'REJECTED', reviewer: string) => void;
+  registerBiometricDevice: (input: Omit<PagarBiometricDeviceItem, 'id' | 'lastSyncAt' | 'totalSynced' | 'duplicatesSkipped'>) => void;
+  adjustPayrollLine: (runId: string, staffId: string, amountDelta: number, reason: string) => void;
 
   // PagarBook Payroll Actions
   setMonthCalculationMode: (mode: PagarMonthCalculationMode) => void;
@@ -153,6 +198,12 @@ export interface PagarBookState {
     transactionRef: string;
     sendNotification?: boolean;
   }) => void;
+  markLinePaymentOutcome: (params: {
+    runId: string;
+    staffId: string;
+    outcome: 'SETTLED' | 'FAILED' | 'REVERSED';
+    bankUtr?: string;
+  }) => void;
   sendPayslipNotification: (params: {
     monthYear: string;
     staffId: string;
@@ -162,6 +213,60 @@ export interface PagarBookState {
     payslipNo: string;
     channel: 'WHATSAPP' | 'SMS' | 'EMAIL';
   }) => void;
+
+  // Regularization, Reimbursements & Lifecycle Actions
+  submitRegularization: (input: {
+    staffId: string;
+    staffName: string;
+    department: string;
+    date: string;
+    requestType: PagarAttendanceRegularization['requestType'];
+    requestedInTime?: string;
+    requestedOutTime?: string;
+    requestedStatus?: PagarStaffAttendanceStatus;
+    reason: string;
+  }) => { ok: boolean; error?: string };
+  reviewRegularization: (regId: string, decision: 'APPROVED' | 'REJECTED', reviewer: string) => void;
+  transitionPayrollRun: (runId: string, stage: PagarPayrollRunStage, actor: string, notes?: string) => void;
+  submitReimbursementClaim: (input: {
+    staffId: string;
+    staffName: string;
+    category: PagarReimbursementClaim['category'];
+    expenseDate: string;
+    amount: number;
+    description: string;
+  }) => void;
+  reviewReimbursementClaim: (claimId: string, decision: 'APPROVED' | 'REJECTED' | 'PAID', reviewer: string) => void;
+
+  // Statutory Compliance, Leave Accrual, Onboarding, Salary Revisions, Exit & Specialization
+  updateStatutoryConfig: (patch: Partial<PagarStatutoryComplianceConfig>) => void;
+  updateLeavePolicy: (leaveType: PagarLeaveType, patch: Partial<PagarLeavePolicyRule>) => void;
+  runMonthlyLeaveAccrual: (profiles: IStaffFacultyProfile[]) => number;
+  toggleOnboardingTask: (onboardingId: string, taskKey: string) => void;
+  issueAppointmentLetter: (onboardingId: string) => void;
+  requestSalaryRevision: (input: {
+    profile: IStaffFacultyProfile;
+    effectiveFromDate: string;
+    newBasicPay: number;
+    newHra: number;
+    newDa: number;
+    reason: string;
+  }) => void;
+  reviewSalaryRevision: (revisionId: string, decision: 'APPROVED' | 'REJECTED', reviewer: string) => void;
+  initiateExitSettlement: (input: {
+    profile: IStaffFacultyProfile;
+    resignationDate: string;
+    lastWorkingDate: string;
+    noticePeriodDays: number;
+    completedServiceYears: number;
+    remainingWorkingDays: number;
+    reason: string;
+  }) => void;
+  finalizeExitSettlement: (exitId: string, reviewer: string) => void;
+  assignSubstituteTeacher: (input: Omit<PagarTeacherSubstitutionEntry, 'id' | 'approved'>) => void;
+  approveSubstitution: (subId: string) => void;
+  recordWardenHandover: (input: Omit<PagarWardenDutyHandover, 'id' | 'acknowledged'>) => void;
+  acknowledgeWardenHandover: (handoverId: string) => void;
 
   // Student-Side Attendance Actions
   markStudentAttendanceBatch: (params: {
@@ -702,6 +807,155 @@ function buildInitialState() {
     staffAdvances,
     payrollRuns: [] as PagarPayrollCycleRun[],
     dispatchLogs: [] as PagarDispatchNotificationLog[],
+    regularizations: [
+      {
+        id: 'reg-seed-1',
+        staffId: 'stf-prof-edu-1',
+        staffName: 'Prof. Margaret Sterling',
+        department: 'Computer Science & AI',
+        date: '2026-12-03',
+        requestType: 'MISSED_PUNCH',
+        requestedInTime: '08:25',
+        requestedOutTime: '16:15',
+        requestedStatus: 'P',
+        reason: 'Biometric terminal offline during morning rain',
+        status: 'PENDING',
+        auditBeforeSnapshot: { status: 'L', punchInTime: '09:05', fineAmount: 150 },
+        createdAt: '2026-12-04T09:15:00.000Z',
+      },
+    ] as PagarAttendanceRegularization[],
+    reimbursements: [
+      {
+        id: 'reimb-seed-1',
+        staffId: 'stf-prof-t1',
+        staffName: 'Dr. Aarav Deshmukh',
+        category: 'ACADEMIC',
+        expenseDate: '2026-12-02',
+        amount: 1850,
+        description: 'Physics Olympiad lab apparatus consumables',
+        status: 'PENDING',
+        createdAt: '2026-12-03T12:00:00.000Z',
+      },
+    ] as PagarReimbursementClaim[],
+    statutoryConfig: {
+      effectiveFrom: '2026-04-01',
+      epfEnabled: true,
+      epfEmployeePct: 12,
+      epfEmployerPct: 12,
+      epfWageCeiling: 15000,
+      esiEnabled: true,
+      esiEmployeePct: 0.75,
+      esiEmployerPct: 3.25,
+      esiGrossCeiling: 21000,
+      ptState: 'Maharashtra',
+      ptSlabs: [
+        { minGross: 0, maxGross: 7500, monthlyTax: 0 },
+        { minGross: 7501, maxGross: 10000, monthlyTax: 175 },
+        { minGross: 10001, maxGross: 9999999, monthlyTax: 200 },
+      ],
+      lwfEnabled: true,
+      lwfMonthlyEmployee: 25,
+      lwfMonthlyEmployer: 75,
+      gratuityYearsEligibility: 5,
+      gratuityFormulaFactor: 15 / 26,
+    } as PagarStatutoryComplianceConfig,
+    leavePolicies: [
+      { leaveType: 'CL', annualQuota: 8, monthlyAccrualRate: 0.75, maxCarryForward: 0, encashableOnExit: false, allowHalfDay: true, allowNegativeBalance: false },
+      { leaveType: 'SL', annualQuota: 6, monthlyAccrualRate: 0.5, maxCarryForward: 3, encashableOnExit: false, allowHalfDay: true, allowNegativeBalance: false },
+      { leaveType: 'PL', annualQuota: 15, monthlyAccrualRate: 1.25, maxCarryForward: 30, encashableOnExit: true, allowHalfDay: true, allowNegativeBalance: false },
+      { leaveType: 'COMP_OFF', annualQuota: 12, monthlyAccrualRate: 0, maxCarryForward: 0, encashableOnExit: false, allowHalfDay: true, allowNegativeBalance: false },
+      { leaveType: 'UL', annualQuota: 365, monthlyAccrualRate: 0, maxCarryForward: 0, encashableOnExit: false, allowHalfDay: true, allowNegativeBalance: true },
+    ] as PagarLeavePolicyRule[],
+    onboardingRecords: profiles.slice(0, 3).map((p, idx) => ({
+      id: `onb-${p.id}`,
+      staffId: p.id,
+      staffName: p.fullName,
+      department: p.department,
+      joiningDate: p.dateOfJoining,
+      checklist: [
+        { key: 'docs', label: 'KYC & Academic Certificates Verified', completed: true },
+        { key: 'bank', label: 'Bank Account & IFSC / Cancelled Cheque Verified', completed: idx !== 1 },
+        { key: 'shift', label: 'Shift Roster & Attendance Terminal Enrolled', completed: idx === 0 },
+        { key: 'policy', label: 'HR Policy & Appointment Letter Signed', completed: idx === 0 },
+      ],
+      appointmentLetterIssued: idx === 0,
+      bankVerified: idx !== 1,
+      overallStatus: idx === 0 ? 'COMPLETED' : 'IN_PROGRESS',
+    })) as PagarOnboardingRecord[],
+    salaryRevisions: [
+      {
+        id: 'srev-seed-1',
+        staffId: 'stf-prof-edu-1',
+        staffName: 'Prof. Margaret Sterling',
+        effectiveFromDate: '2026-12-01',
+        oldBasicPay: 5200,
+        oldHra: 1200,
+        oldDa: 0,
+        newBasicPay: 5600,
+        newHra: 1400,
+        newDa: 200,
+        reason: 'Annual AI curriculum accreditation & performance increment',
+        status: 'PENDING',
+        createdAt: '2026-12-02T10:00:00.000Z',
+      },
+    ] as PagarSalaryRevisionRecord[],
+    exitSettlements: [] as PagarExitSettlementRecord[],
+    teacherSubstitutions: [
+      {
+        id: 'tsub-1',
+        date: '2026-12-04',
+        monthYear: '2026-12',
+        absentTeacherId: 'stf-prof-edu-4',
+        absentTeacherName: 'Ms. Elena Samson',
+        substituteTeacherId: 'stf-prof-edu-1',
+        substituteTeacherName: 'Prof. Margaret Sterling',
+        cohort: 'Grade 10 - Section A',
+        subject: 'AP Calculus BC',
+        period: 'Period 3',
+        allowanceAmount: 450,
+        approved: false,
+      },
+    ] as PagarTeacherSubstitutionEntry[],
+    wardenHandovers: [
+      {
+        id: 'whov-1',
+        date: '2026-12-05',
+        buildingName: 'Vivekananda Boys Hostel',
+        shiftLabel: 'Night Shift (21:00 - 06:00)',
+        outgoingWardenId: 'stf-prof-t1',
+        outgoingWardenName: 'Dr. Aarav Deshmukh',
+        incomingWardenId: 'stf-prof-t2',
+        incomingWardenName: 'Prof. Sunita Menon',
+        headcountPresent: 96,
+        headcountOnLeave: 4,
+        emergencyNotes: '4 hostellers out on approved weekend parent pass; sickbay clear.',
+        acknowledged: true,
+      },
+    ] as PagarWardenDutyHandover[],
+    rosterSwapRequests: [] as PagarRosterSwapRequest[],
+    leaveLedger: [] as PagarLeaveLedgerRecord[],
+    biometricDevices: [
+      {
+        id: 'bdev-1',
+        deviceCode: 'PAGAR-ID-GATE-01',
+        vendorAdapter: 'PAGARBOOK_ID',
+        locationName: 'Main Academic & Admin Entrance',
+        healthStatus: 'ONLINE',
+        lastSyncAt: '2026-12-05T08:35:00.000Z',
+        totalSynced: 142,
+        duplicatesSkipped: 3,
+      },
+      {
+        id: 'bdev-2',
+        deviceCode: 'ESSL-HOSTEL-WING-A',
+        vendorAdapter: 'ESSL_BIOTIME',
+        locationName: 'Vivekananda Hostel Duty Desk',
+        healthStatus: 'ONLINE',
+        lastSyncAt: '2026-12-05T07:15:00.000Z',
+        totalSynced: 58,
+        duplicatesSkipped: 1,
+      },
+    ] as PagarBiometricDeviceItem[],
     schoolStudents: DEFAULT_SCHOOL_STUDENTS,
     studentAttendance: buildInitialStudentAttendanceSeeds(),
     studentLeaves,
@@ -770,6 +1024,12 @@ export const usePagarBookStore = create<PagarBookState>()(
         profiles.forEach((profile) => {
           get().markStaffAttendance({ profile, date, status, mode });
         });
+        void hrmsApi
+          .syncBulkAttendance({
+            date,
+            records: profiles.map((p) => ({ staffId: p.id, status })),
+          })
+          .catch(() => undefined);
       },
 
       recordGeoOrSelfiePunch: ({
@@ -935,11 +1195,12 @@ export const usePagarBookStore = create<PagarBookState>()(
 
       submitStaffLeave: (input) => {
         const dates = enumerateDateStrings(input.fromDate, input.toDate);
-        const daysCount = dates.length;
+        const daysCount = input.isHalfDay ? 0.5 : dates.length;
         const balances = get().staffLeaveBalances[input.staffId] || { CL: 8, SL: 6, PL: 12, COMP_OFF: 2 };
+        const policy = get().leavePolicies.find((p) => p.leaveType === input.leaveType);
         if (input.leaveType !== 'UL') {
           const avail = balances[input.leaveType];
-          if (avail < daysCount) {
+          if (avail < daysCount && !policy?.allowNegativeBalance) {
             return {
               ok: false,
               error: `Insufficient ${input.leaveType} balance (${avail} left, requested ${daysCount} days). Use Unpaid Leave (UL) instead.`,
@@ -954,6 +1215,8 @@ export const usePagarBookStore = create<PagarBookState>()(
           leaveType: input.leaveType,
           fromDate: input.fromDate,
           toDate: input.toDate,
+          isHalfDay: input.isHalfDay,
+          halfDaySlot: input.halfDaySlot,
           daysCount,
           reason: input.reason,
           status: 'PENDING',
@@ -974,18 +1237,32 @@ export const usePagarBookStore = create<PagarBookState>()(
           );
           const nextBalances = { ...st.staffLeaveBalances };
           let nextAttendance = [...st.staffAttendance];
+          const nextLedger = [...st.leaveLedger];
 
           if (decision === 'APPROVED') {
             if (leave.leaveType !== 'UL') {
               const curr = nextBalances[leave.staffId] || { CL: 8, SL: 6, PL: 12, COMP_OFF: 2 };
+              const updatedBal = Math.round((curr[leave.leaveType] - leave.daysCount) * 100) / 100;
               nextBalances[leave.staffId] = {
                 ...curr,
-                [leave.leaveType]: Math.max(0, curr[leave.leaveType] - leave.daysCount),
+                [leave.leaveType]: updatedBal,
               };
+              nextLedger.unshift({
+                id: `lled-${Date.now()}-${leave.staffId}`,
+                staffId: leave.staffId,
+                staffName: leave.staffName,
+                leaveType: leave.leaveType,
+                txType: 'USAGE',
+                deltaDays: -leave.daysCount,
+                balanceAfter: updatedBal,
+                notes: `${leave.isHalfDay ? 'Half-Day ' : ''}${leave.fromDate} -> ${leave.toDate}`,
+                createdAt: now,
+              });
             }
             const dates = enumerateDateStrings(leave.fromDate, leave.toDate);
             const prof = useStaffDirectoryStore.getState().profiles.find((p) => p.id === leave.staffId);
-            const mappedStatus: PagarStaffAttendanceStatus = leave.leaveType === 'UL' ? 'UL' : 'PL';
+            const mappedStatus: PagarStaffAttendanceStatus =
+              leave.leaveType === 'UL' ? 'UL' : leave.isHalfDay ? 'HD' : 'PL';
             for (const d of dates) {
               nextAttendance = [
                 {
@@ -998,7 +1275,7 @@ export const usePagarBookStore = create<PagarBookState>()(
                   shiftId: st.staffShiftMap[leave.staffId] || 'shift-morning-precise',
                   status: mappedStatus,
                   mode: 'AUTO_RULE',
-                  workedMinutes: mappedStatus === 'PL' ? 450 : 0,
+                  workedMinutes: mappedStatus === 'PL' ? 450 : mappedStatus === 'HD' ? 240 : 0,
                   lateMinutes: 0,
                   earlyExitMinutes: 0,
                   overtimeMinutes: 0,
@@ -1016,8 +1293,178 @@ export const usePagarBookStore = create<PagarBookState>()(
             staffLeaves: nextLeaves,
             staffLeaveBalances: nextBalances,
             staffAttendance: nextAttendance,
+            leaveLedger: nextLedger.slice(0, 100),
           };
         });
+      },
+
+      cancelStaffLeave: (leaveId, actor) => {
+        const leave = get().staffLeaves.find((l) => l.id === leaveId);
+        if (!leave || (leave.status !== 'APPROVED' && leave.status !== 'PENDING')) return;
+        const now = new Date().toISOString();
+        set((st) => {
+          const nextBalances = { ...st.staffLeaveBalances };
+          const nextLedger = [...st.leaveLedger];
+          let nextAttendance = [...st.staffAttendance];
+          if (leave.status === 'APPROVED') {
+            if (leave.leaveType !== 'UL') {
+              const curr = nextBalances[leave.staffId] || { CL: 8, SL: 6, PL: 12, COMP_OFF: 2 };
+              const restored = Math.round((curr[leave.leaveType] + leave.daysCount) * 100) / 100;
+              nextBalances[leave.staffId] = { ...curr, [leave.leaveType]: restored };
+              nextLedger.unshift({
+                id: `lled-rev-${Date.now()}`,
+                staffId: leave.staffId,
+                staffName: leave.staffName,
+                leaveType: leave.leaveType,
+                txType: 'CANCELLATION_REVERSAL',
+                deltaDays: leave.daysCount,
+                balanceAfter: restored,
+                notes: `Cancelled by ${actor}`,
+                createdAt: now,
+              });
+            }
+            const dates = new Set(enumerateDateStrings(leave.fromDate, leave.toDate));
+            nextAttendance = nextAttendance.filter(
+              (r) => !(r.staffId === leave.staffId && dates.has(r.date) && r.mode === 'AUTO_RULE')
+            );
+          }
+          return {
+            staffLeaves: st.staffLeaves.map((l) =>
+              l.id === leaveId ? { ...l, status: 'CANCELLED', reviewedBy: actor, reviewedAt: now } : l
+            ),
+            staffLeaveBalances: nextBalances,
+            staffAttendance: nextAttendance,
+            leaveLedger: nextLedger.slice(0, 100),
+          };
+        });
+      },
+
+      runYearEndCarryForward: (profiles) => {
+        const policies = get().leavePolicies;
+        const now = new Date().toISOString();
+        set((st) => {
+          const next = { ...st.staffLeaveBalances };
+          const nextLedger = [...st.leaveLedger];
+          for (const prof of profiles) {
+            const curr = next[prof.id] || { CL: 0, SL: 0, PL: 0, COMP_OFF: 0 };
+            const updated = { ...curr };
+            for (const pol of policies) {
+              if (pol.leaveType === 'UL') continue;
+              const k = pol.leaveType as keyof PagarStaffLeaveBalance;
+              const prevVal = curr[k] || 0;
+              const carried = Math.min(prevVal, pol.maxCarryForward);
+              const expired = Math.max(0, prevVal - carried);
+              updated[k] = carried;
+              if (expired > 0) {
+                nextLedger.unshift({
+                  id: `lled-exp-${Date.now()}-${prof.id}-${k}`,
+                  staffId: prof.id,
+                  staffName: prof.fullName,
+                  leaveType: k,
+                  txType: 'EXPIRY',
+                  deltaDays: -expired,
+                  balanceAfter: carried,
+                  notes: `Year-end expiry (carry-forward cap ${pol.maxCarryForward}d)`,
+                  createdAt: now,
+                });
+              }
+            }
+            next[prof.id] = updated;
+          }
+          return { staffLeaveBalances: next, leaveLedger: nextLedger.slice(0, 150) };
+        });
+        return profiles.length;
+      },
+
+      requestRosterSwap: ({ date, profile, requestedShiftId, swapWithStaffId, swapWithStaffName, reason }) => {
+        const currentShiftId = get().staffShiftMap[profile.id] || getDefaultShiftIdForProfile(profile);
+        if (currentShiftId === requestedShiftId) {
+          return { ok: false, error: 'Requested shift is identical to staff current shift.' };
+        }
+        const currShift = get().shifts.find((s) => s.id === currentShiftId);
+        const targetShift = get().shifts.find((s) => s.id === requestedShiftId);
+        if (currShift && targetShift && detectShiftOverlap(currShift, targetShift) && !swapWithStaffId) {
+          return {
+            ok: false,
+            error: `Overlap conflict between ${currShift.name} (${currShift.startTime}-${currShift.endTime}) and ${targetShift.name} (${targetShift.startTime}-${targetShift.endTime}). Specify a mutual swap partner.`,
+          };
+        }
+        const req: PagarRosterSwapRequest = {
+          id: `rswap-${Date.now()}`,
+          date,
+          staffId: profile.id,
+          staffName: profile.fullName,
+          currentShiftId,
+          requestedShiftId,
+          swapWithStaffId,
+          swapWithStaffName,
+          reason,
+          status: 'PENDING',
+          createdAt: new Date().toISOString(),
+        };
+        set((st) => ({ rosterSwapRequests: [req, ...st.rosterSwapRequests] }));
+        return { ok: true };
+      },
+
+      reviewRosterSwap: (swapId, decision, reviewer) => {
+        const swap = get().rosterSwapRequests.find((s) => s.id === swapId);
+        if (!swap || swap.status !== 'PENDING') return;
+        set((st) => {
+          const nextMap = { ...st.staffShiftMap };
+          if (decision === 'APPROVED') {
+            nextMap[swap.staffId] = swap.requestedShiftId;
+            if (swap.swapWithStaffId) {
+              nextMap[swap.swapWithStaffId] = swap.currentShiftId;
+            }
+          }
+          return {
+            staffShiftMap: nextMap,
+            rosterSwapRequests: st.rosterSwapRequests.map((s) =>
+              s.id === swapId ? { ...s, status: decision, reviewedBy: reviewer } : s
+            ),
+          };
+        });
+      },
+
+      registerBiometricDevice: (input) => {
+        const dev: PagarBiometricDeviceItem = {
+          ...input,
+          id: `bdev-${Date.now()}`,
+          lastSyncAt: new Date().toISOString(),
+          totalSynced: 0,
+          duplicatesSkipped: 0,
+        };
+        set((st) => ({ biometricDevices: [dev, ...st.biometricDevices] }));
+      },
+
+      adjustPayrollLine: (runId, staffId, amountDelta, reason) => {
+        set((st) => ({
+          payrollRuns: st.payrollRuns.map((run) => {
+            if (run.id !== runId || run.status === 'FINALIZED' || run.status === 'LOCKED' || run.status === 'DISBURSED' || run.status === 'REVERSED') {
+              return run;
+            }
+            const lines = run.lines.map((l) => {
+              if (l.staffId !== staffId) return l;
+              const nextBonus = Math.max(0, l.bonusPay + (amountDelta > 0 ? amountDelta : 0));
+              const nextGross = Math.round((l.grossEarnings + (amountDelta > 0 ? amountDelta : 0)) * 100) / 100;
+              const extraDed = amountDelta < 0 ? Math.abs(amountDelta) : 0;
+              const nextDed = Math.round((l.totalDeductions + extraDed) * 100) / 100;
+              const nextNet = Math.max(0, Math.round((nextGross - nextDed) * 100) / 100);
+              return { ...l, bonusPay: nextBonus, grossEarnings: nextGross, totalDeductions: nextDed, netPay: nextNet };
+            });
+            return {
+              ...run,
+              lines,
+              totalGross: Math.round(lines.reduce((s, l) => s + l.grossEarnings, 0) * 100) / 100,
+              totalDeductions: Math.round(lines.reduce((s, l) => s + l.totalDeductions, 0) * 100) / 100,
+              totalNetPay: Math.round(lines.reduce((s, l) => s + l.netPay, 0) * 100) / 100,
+              approvalHistory: [
+                ...(run.approvalHistory || []),
+                { stage: run.status, actor: 'Finance', actedAt: new Date().toISOString(), notes: `Adjustment ${amountDelta}: ${reason}` },
+              ],
+            };
+          }),
+        }));
       },
 
       setMonthCalculationMode: (mode) => {
@@ -1099,6 +1546,14 @@ export const usePagarBookStore = create<PagarBookState>()(
 
       generatePayrollCycleRun: ({ tenantScope, monthYear, profiles }) => {
         const st = get();
+        const existingLocked = st.payrollRuns.find(
+          (r) =>
+            r.id === `pgrun-${tenantScope}-${monthYear}` &&
+            (r.status === 'DISBURSED' || r.status === 'FINALIZED')
+        );
+        if (existingLocked) {
+          return existingLocked;
+        }
         const lines = profiles.map((prof, idx) => {
           const comp = getEffectiveCompConfig(prof, st.staffCompConfigs);
           const shiftId = st.staffShiftMap[prof.id] || getDefaultShiftIdForProfile(prof);
@@ -1109,8 +1564,13 @@ export const usePagarBookStore = create<PagarBookState>()(
             .filter((w) => w.staffId === prof.id && w.monthYear === monthYear && w.approved)
             .reduce((acc, w) => acc + w.units, 0);
 
-          const activeAdv = st.staffAdvances.find(
+          const activeLoans = st.staffAdvances.filter(
             (a) => a.staffId === prof.id && a.status === 'ACTIVE' && a.outstandingAmount > 0
+          );
+          const activeAdvanceOutstanding = activeLoans.reduce((sum, a) => sum + a.outstandingAmount, 0);
+          const activeAdvanceMonthlyEmi = activeLoans.reduce(
+            (sum, a) => sum + Math.min(a.outstandingAmount, a.monthlyEmi),
+            0
           );
 
           return calculatePagarBookPayrollLine({
@@ -1145,8 +1605,8 @@ export const usePagarBookStore = create<PagarBookState>()(
             rules: st.rules,
             workUnitsCount,
             bonusPay: comp.customBonusDefault || 0,
-            activeAdvanceOutstanding: activeAdv?.outstandingAmount || 0,
-            activeAdvanceMonthlyEmi: activeAdv?.monthlyEmi || 0,
+            activeAdvanceOutstanding,
+            activeAdvanceMonthlyEmi,
             payslipNo: `PB-${monthYear.replace('-', '')}-${String(idx + 1).padStart(3, '0')}`,
           });
         });
@@ -1225,9 +1685,10 @@ export const usePagarBookStore = create<PagarBookState>()(
               : r
           ),
           staffAdvances: curr.staffAdvances.map((adv) => {
-            const rec = recoveryByStaff.get(adv.staffId);
-            if (!rec || adv.status === 'SETTLED') return adv;
+            const rec = recoveryByStaff.get(adv.staffId) || 0;
+            if (rec <= 0 || adv.status === 'SETTLED') return adv;
             const applied = Math.min(adv.outstandingAmount, rec);
+            recoveryByStaff.set(adv.staffId, rec - applied);
             const nextOutstanding = Math.max(0, adv.outstandingAmount - applied);
             return {
               ...adv,
@@ -1298,6 +1759,49 @@ export const usePagarBookStore = create<PagarBookState>()(
             };
           }),
           dispatchLogs: log ? [log, ...curr.dispatchLogs].slice(0, 100) : curr.dispatchLogs,
+        }));
+      },
+
+      markLinePaymentOutcome: ({ runId, staffId, outcome, bankUtr }) => {
+        const st = get();
+        const run = st.payrollRuns.find((r) => r.id === runId);
+        const line = run?.lines.find((l) => l.staffId === staffId);
+        if (!run || !line) return;
+        const wasPaid = line.disbursementStatus === 'PAID';
+
+        set((curr) => ({
+          payrollRuns: curr.payrollRuns.map((r) =>
+            r.id !== runId
+              ? r
+              : {
+                  ...r,
+                  lines: r.lines.map((l) =>
+                    l.staffId !== staffId
+                      ? l
+                      : {
+                          ...l,
+                          disbursementStatus: outcome === 'FAILED' || outcome === 'REVERSED' ? 'PENDING' : 'PAID',
+                          transactionRef: bankUtr ? `UTR:${bankUtr}` : `${outcome}:${l.transactionRef || 'REF'}`,
+                        }
+                  ),
+                }
+          ),
+          // Restore loan balance if a paid salary recovery failed or was reversed at the bank
+          staffAdvances:
+            wasPaid && (outcome === 'FAILED' || outcome === 'REVERSED') && line.advanceRecovery > 0
+              ? curr.staffAdvances.map((adv) => {
+                  if (adv.staffId !== staffId) return adv;
+                  const restored = Math.min(adv.principalAmount, adv.recoveredAmount);
+                  if (restored <= 0) return adv;
+                  const restoreAmt = Math.min(restored, line.advanceRecovery);
+                  return {
+                    ...adv,
+                    recoveredAmount: Math.max(0, adv.recoveredAmount - restoreAmt),
+                    outstandingAmount: Math.min(adv.principalAmount, adv.outstandingAmount + restoreAmt),
+                    status: 'ACTIVE',
+                  };
+                })
+              : curr.staffAdvances,
         }));
       },
 
@@ -1421,6 +1925,372 @@ export const usePagarBookStore = create<PagarBookState>()(
       getStudentAttendanceSummary: (studentId) => {
         const entries = get().studentAttendance.filter((a) => a.studentId === studentId);
         return calculateStudentAttendanceSummary(entries);
+      },
+
+      submitRegularization: (input) => {
+        const monthYear = input.date.slice(0, 7);
+        const lockedRun = get().payrollRuns.find(
+          (r) =>
+            r.monthYear === monthYear &&
+            (r.status === 'FINALIZED' || r.status === 'LOCKED' || r.status === 'DISBURSED')
+        );
+        if (lockedRun) {
+          return {
+            ok: false,
+            error: `Period ${monthYear} is locked by payroll run (${lockedRun.status}). Reverse payroll run first.`,
+          };
+        }
+        const existing = get().staffAttendance.find(
+          (a) => a.staffId === input.staffId && a.date === input.date
+        );
+        const req: PagarAttendanceRegularization = {
+          id: `reg-${Date.now()}`,
+          ...input,
+          status: 'PENDING',
+          auditBeforeSnapshot: existing
+            ? {
+                status: existing.status,
+                punchInTime: existing.punchInTime,
+                punchOutTime: existing.punchOutTime,
+                fineAmount: existing.fineAmount,
+              }
+            : null,
+          createdAt: new Date().toISOString(),
+        };
+        set((st) => ({ regularizations: [req, ...st.regularizations] }));
+        return { ok: true };
+      },
+
+      reviewRegularization: (regId, decision, reviewer) => {
+        const req = get().regularizations.find((r) => r.id === regId);
+        if (!req || req.status !== 'PENDING') return;
+        const now = new Date().toISOString();
+        const prof = useStaffDirectoryStore.getState().profiles.find((p) => p.id === req.staffId);
+        const afterSnap =
+          decision === 'APPROVED'
+            ? {
+                status: req.requestedStatus || 'P',
+                punchInTime: req.requestedInTime || prof?.workingHoursStart || '08:30',
+                punchOutTime: req.requestedOutTime || prof?.workingHoursEnd || '16:30',
+                fineAmount: 0,
+              }
+            : null;
+
+        if (decision === 'APPROVED' && prof) {
+          get().markStaffAttendance({
+            profile: prof,
+            date: req.date,
+            status: (req.requestedStatus || 'P') as PagarStaffAttendanceStatus,
+            mode: 'MANUAL',
+            punchInTime: afterSnap?.punchInTime,
+            punchOutTime: afterSnap?.punchOutTime,
+            fineAmount: 0,
+            notes: `Regularized (${req.requestType}): ${req.reason}`,
+          });
+        }
+
+        set((st) => ({
+          regularizations: st.regularizations.map((r) =>
+            r.id === regId
+              ? {
+                  ...r,
+                  status: decision,
+                  reviewedBy: reviewer,
+                  reviewedAt: now,
+                  auditAfterSnapshot: afterSnap,
+                }
+              : r
+          ),
+        }));
+      },
+
+      transitionPayrollRun: (runId, stage, actor, notes) => {
+        const now = new Date().toISOString();
+        set((st) => ({
+          payrollRuns: st.payrollRuns.map((r) => {
+            if (r.id !== runId || r.status === 'REVERSED') return r;
+            const history = [
+              ...(r.approvalHistory || []),
+              { stage, actor, actedAt: now, notes },
+            ];
+            return {
+              ...r,
+              status: stage,
+              lockedAt: stage === 'FINALIZED' || stage === 'LOCKED' ? now : r.lockedAt,
+              reversedAt: stage === 'REVERSED' ? now : r.reversedAt,
+              reversalReason: stage === 'REVERSED' ? notes || 'Reversed by Finance/Admin' : r.reversalReason,
+              approvalHistory: history,
+            };
+          }),
+        }));
+      },
+
+      submitReimbursementClaim: (input) => {
+        const claim: PagarReimbursementClaim = {
+          id: `reimb-${Date.now()}`,
+          ...input,
+          status: 'PENDING',
+          createdAt: new Date().toISOString(),
+        };
+        set((st) => ({ reimbursements: [claim, ...st.reimbursements] }));
+      },
+
+      reviewReimbursementClaim: (claimId, decision, reviewer) => {
+        set((st) => ({
+          reimbursements: st.reimbursements.map((c) =>
+            c.id === claimId ? { ...c, status: decision, reviewedBy: reviewer } : c
+          ),
+        }));
+      },
+
+      updateStatutoryConfig: (patch) => {
+        set((st) => ({ statutoryConfig: { ...st.statutoryConfig, ...patch } }));
+      },
+
+      updateLeavePolicy: (leaveType, patch) => {
+        set((st) => ({
+          leavePolicies: st.leavePolicies.map((p) =>
+            p.leaveType === leaveType ? { ...p, ...patch } : p
+          ),
+        }));
+      },
+
+      runMonthlyLeaveAccrual: (profiles) => {
+        const policies = get().leavePolicies;
+        set((st) => {
+          const next = { ...st.staffLeaveBalances };
+          for (const prof of profiles) {
+            const curr = next[prof.id] || { CL: 8, SL: 6, PL: 12, COMP_OFF: 0 };
+            const updated = { ...curr };
+            for (const pol of policies) {
+              if (pol.monthlyAccrualRate > 0 && pol.leaveType !== 'UL') {
+                const k = pol.leaveType as keyof PagarStaffLeaveBalance;
+                updated[k] = Math.round(((updated[k] || 0) + pol.monthlyAccrualRate) * 100) / 100;
+              }
+            }
+            next[prof.id] = updated;
+          }
+          return { staffLeaveBalances: next };
+        });
+        return profiles.length;
+      },
+
+      toggleOnboardingTask: (onboardingId, taskKey) => {
+        set((st) => ({
+          onboardingRecords: st.onboardingRecords.map((rec) => {
+            if (rec.id !== onboardingId) return rec;
+            const checklist = rec.checklist.map((item) =>
+              item.key === taskKey ? { ...item, completed: !item.completed } : item
+            );
+            const allDone = checklist.every((c) => c.completed) && rec.appointmentLetterIssued;
+            return {
+              ...rec,
+              checklist,
+              bankVerified: checklist.find((c) => c.key === 'bank')?.completed ?? rec.bankVerified,
+              overallStatus: allDone ? 'COMPLETED' : 'IN_PROGRESS',
+            };
+          }),
+        }));
+      },
+
+      issueAppointmentLetter: (onboardingId) => {
+        set((st) => ({
+          onboardingRecords: st.onboardingRecords.map((rec) => {
+            if (rec.id !== onboardingId) return rec;
+            const allDone = rec.checklist.every((c) => c.completed);
+            return {
+              ...rec,
+              appointmentLetterIssued: true,
+              overallStatus: allDone ? 'COMPLETED' : 'IN_PROGRESS',
+            };
+          }),
+        }));
+      },
+
+      requestSalaryRevision: ({ profile, effectiveFromDate, newBasicPay, newHra, newDa, reason }) => {
+        const item: PagarSalaryRevisionRecord = {
+          id: `srev-${Date.now()}`,
+          staffId: profile.id,
+          staffName: profile.fullName,
+          effectiveFromDate,
+          oldBasicPay: profile.basicPay,
+          oldHra: profile.hra,
+          oldDa: profile.da,
+          newBasicPay,
+          newHra,
+          newDa,
+          reason,
+          status: 'PENDING',
+          createdAt: new Date().toISOString(),
+        };
+        set((st) => ({ salaryRevisions: [item, ...st.salaryRevisions] }));
+      },
+
+      reviewSalaryRevision: (revisionId, decision, reviewer) => {
+        const rev = get().salaryRevisions.find((r) => r.id === revisionId);
+        if (!rev || rev.status !== 'PENDING') return;
+        if (decision === 'APPROVED') {
+          useStaffDirectoryStore.getState().updateStaffProfile(
+            rev.staffId,
+            {
+              basicPay: rev.newBasicPay,
+              hra: rev.newHra,
+              da: rev.newDa,
+            },
+            { actorName: reviewer, baseRole: UserRole.TENANT_ADMIN }
+          );
+        }
+        set((st) => ({
+          salaryRevisions: st.salaryRevisions.map((r) =>
+            r.id === revisionId ? { ...r, status: decision, reviewedBy: reviewer } : r
+          ),
+        }));
+      },
+
+      initiateExitSettlement: ({
+        profile,
+        resignationDate,
+        lastWorkingDate,
+        noticePeriodDays,
+        completedServiceYears,
+        remainingWorkingDays,
+        reason,
+      }) => {
+        const st = get();
+        const monthlyGross =
+          profile.basicPay +
+          profile.hra +
+          profile.da +
+          profile.teachingAllowance +
+          profile.hostelDutyAllowance +
+          profile.nightDutyAllowance +
+          profile.transportAllowance;
+        const bal = st.staffLeaveBalances[profile.id] || { CL: 0, SL: 0, PL: 0, COMP_OFF: 0 };
+        const outstandingLoanAmount = st.staffAdvances
+          .filter((a) => a.staffId === profile.id && a.status === 'ACTIVE')
+          .reduce((sum, a) => sum + a.outstandingAmount, 0);
+
+        const calc = calculateFullAndFinalSettlement({
+          monthlyGross,
+          lastDrawnBasicPlusDa: profile.basicPay + profile.da,
+          remainingWorkingDays,
+          encashablePlDays: bal.PL,
+          completedServiceYears,
+          outstandingLoanAmount,
+          config: st.statutoryConfig,
+        });
+
+        const exitRec: PagarExitSettlementRecord = {
+          id: `exit-${Date.now()}`,
+          staffId: profile.id,
+          staffName: profile.fullName,
+          department: profile.department,
+          resignationDate,
+          lastWorkingDate,
+          noticePeriodDays,
+          completedServiceYears,
+          remainingWorkingDays,
+          encashablePlDays: bal.PL,
+          ...calc,
+          managerApproved: false,
+          hrApproved: false,
+          assetCleared: false,
+          status: 'INITIATED',
+          reason,
+        };
+        set((curr) => ({ exitSettlements: [exitRec, ...curr.exitSettlements] }));
+      },
+
+      finalizeExitSettlement: (exitId, reviewer) => {
+        const rec = get().exitSettlements.find((e) => e.id === exitId);
+        if (!rec || rec.status !== 'INITIATED') return;
+
+        // Recover outstanding loans & deactivate staff profile cleanly
+        let remainingToRecover = rec.loanRecoveryDeducted;
+        set((st) => ({
+          staffAdvances: st.staffAdvances.map((adv) => {
+            if (adv.staffId !== rec.staffId || adv.status !== 'ACTIVE' || remainingToRecover <= 0) {
+              return adv;
+            }
+            const applied = Math.min(adv.outstandingAmount, remainingToRecover);
+            remainingToRecover -= applied;
+            const nextOutstanding = Math.max(0, adv.outstandingAmount - applied);
+            return {
+              ...adv,
+              recoveredAmount: adv.recoveredAmount + applied,
+              outstandingAmount: nextOutstanding,
+              status: nextOutstanding <= 0 ? 'SETTLED' : 'ACTIVE',
+            };
+          }),
+          exitSettlements: st.exitSettlements.map((e) =>
+            e.id === exitId
+              ? {
+                  ...e,
+                  managerApproved: true,
+                  hrApproved: true,
+                  assetCleared: true,
+                  status: 'SETTLED',
+                  relievingLetterRef: `REL-${rec.staffId.slice(-4).toUpperCase()}-2026`,
+                }
+              : e
+          ),
+        }));
+
+        useStaffDirectoryStore.getState().updateAccountStatus(rec.staffId, 'EXITED', {
+          actorName: reviewer,
+          baseRole: UserRole.TENANT_ADMIN,
+        });
+      },
+
+      assignSubstituteTeacher: (input) => {
+        const entry: PagarTeacherSubstitutionEntry = {
+          id: `tsub-${Date.now()}`,
+          ...input,
+          approved: false,
+        };
+        set((st) => ({ teacherSubstitutions: [entry, ...st.teacherSubstitutions] }));
+      },
+
+      approveSubstitution: (subId) => {
+        const sub = get().teacherSubstitutions.find((t) => t.id === subId);
+        if (!sub || sub.approved) return;
+        set((st) => ({
+          teacherSubstitutions: st.teacherSubstitutions.map((t) =>
+            t.id === subId ? { ...t, approved: true } : t
+          ),
+          workBasisEntries: [
+            {
+              id: `wb-sub-${Date.now()}`,
+              staffId: sub.substituteTeacherId,
+              date: sub.date,
+              monthYear: sub.monthYear,
+              unitLabel: `Substitute Class: ${sub.subject} (${sub.cohort} • ${sub.period})`,
+              units: 1,
+              ratePerUnit: sub.allowanceAmount,
+              totalAmount: sub.allowanceAmount,
+              approved: true,
+              remarks: `Cover for ${sub.absentTeacherName}`,
+            },
+            ...st.workBasisEntries,
+          ],
+        }));
+      },
+
+      recordWardenHandover: (input) => {
+        const rec: PagarWardenDutyHandover = {
+          id: `whov-${Date.now()}`,
+          ...input,
+          acknowledged: false,
+        };
+        set((st) => ({ wardenHandovers: [rec, ...st.wardenHandovers] }));
+      },
+
+      acknowledgeWardenHandover: (handoverId) => {
+        set((st) => ({
+          wardenHandovers: st.wardenHandovers.map((h) =>
+            h.id === handoverId ? { ...h, acknowledged: true } : h
+          ),
+        }));
       },
     }),
     {

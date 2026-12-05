@@ -15,6 +15,9 @@ import { examinationRoutes } from './modules/examination/examination.routes';
 import { seatingPlannerRoutes } from './modules/seating-planner/seating-planner.routes';
 import { financeRoutes } from './modules/finance/finance.routes';
 import { staffRoutes } from './modules/staff/staff.routes';
+import { hrmsRoutes } from './modules/hrms/hrms.routes';
+import { essRoutes } from './modules/hrms/ess.routes';
+import { studentAttendanceRoutes } from './modules/hrms/student-attendance.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -82,6 +85,9 @@ export function createApp(): Application {
   app.use(`${env.API_PREFIX}/examinations`, examinationRoutes);
   app.use(`${env.API_PREFIX}/finance`, financeRoutes);
   app.use(`${env.API_PREFIX}/staff`, staffRoutes);
+  app.use(`${env.API_PREFIX}/hrms`, hrmsRoutes);
+  app.use(`${env.API_PREFIX}/ess`, essRoutes);
+  app.use(`${env.API_PREFIX}/student-attendance`, studentAttendanceRoutes);
 
   // Handle Undefined Routes
   app.use((req: Request) => {

@@ -65,11 +65,39 @@ export interface PagarShiftConfig {
   endTime: string;   // HH:mm
   targetMinutes: number; // Required daily minutes (especially for FLEXI shifts)
   graceMinutes: number;
+  breakMinutes?: number;
+  isBreakPaid?: boolean;
   halfDayThresholdMinutes: number;
   absentThresholdMinutes: number;
   weeklyOffDays: number[]; // 0=Sunday, 6=Saturday
   alternateSaturdayOff?: boolean;
   applicableCategories: StaffCategoryGroup[];
+}
+
+export interface PagarRosterSwapRequest {
+  id: string;
+  date: string;
+  staffId: string;
+  staffName: string;
+  currentShiftId: string;
+  requestedShiftId: string;
+  swapWithStaffId?: string;
+  swapWithStaffName?: string;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: string;
+  createdAt: string;
+}
+
+export interface PagarBiometricDeviceItem {
+  id: string;
+  deviceCode: string;
+  vendorAdapter: 'ESSL_BIOTIME' | 'ZKTECO_PUSH' | 'PAGARBOOK_LENS' | 'PAGARBOOK_ID' | 'GENERIC_WEBHOOK';
+  locationName: string;
+  healthStatus: 'ONLINE' | 'DEGRADED' | 'OFFLINE';
+  lastSyncAt: string;
+  totalSynced: number;
+  duplicatesSkipped: number;
 }
 
 export interface PagarAttendanceAutomationRules {
@@ -142,11 +170,25 @@ export interface PagarStaffLeaveRequest {
   leaveType: PagarLeaveType;
   fromDate: string; // YYYY-MM-DD
   toDate: string;
+  isHalfDay?: boolean;
+  halfDaySlot?: 'FIRST_HALF' | 'SECOND_HALF';
   daysCount: number;
   reason: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
   reviewedBy?: string;
   reviewedAt?: string;
+  createdAt: string;
+}
+
+export interface PagarLeaveLedgerRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  leaveType: PagarLeaveType;
+  txType: 'ACCRUAL' | 'USAGE' | 'CANCELLATION_REVERSAL' | 'CARRY_FORWARD' | 'EXPIRY';
+  deltaDays: number;
+  balanceAfter: number;
+  notes: string;
   createdAt: string;
 }
 
@@ -226,18 +268,69 @@ export interface PagarPayrollLine {
   notificationSent?: boolean;
 }
 
+export type PagarPayrollRunStage =
+  | 'DRAFT'
+  | 'VALIDATED'
+  | 'HR_REVIEW'
+  | 'FINANCE_APPROVED'
+  | 'FINALIZED'
+  | 'LOCKED'
+  | 'DISBURSED'
+  | 'REVERSED';
+
+export interface PagarAttendanceRegularization {
+  id: string;
+  staffId: string;
+  staffName: string;
+  department: string;
+  date: string;
+  requestType: 'MISSED_PUNCH' | 'WRONG_STATUS' | 'LATE_WAIVER' | 'SHIFT_CHANGE';
+  requestedInTime?: string;
+  requestedOutTime?: string;
+  requestedStatus?: PagarStaffAttendanceStatus;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: string;
+  reviewedAt?: string;
+  auditBeforeSnapshot?: { status?: string; punchInTime?: string; punchOutTime?: string; fineAmount?: number } | null;
+  auditAfterSnapshot?: { status?: string; punchInTime?: string; punchOutTime?: string; fineAmount?: number } | null;
+  createdAt: string;
+}
+
+export interface PagarReimbursementClaim {
+  id: string;
+  staffId: string;
+  staffName: string;
+  category: 'TRAVEL' | 'FOOD' | 'TRANSPORT' | 'MEDICAL' | 'ACADEMIC' | 'OTHER';
+  expenseDate: string;
+  amount: number;
+  description: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'PAID';
+  reviewedBy?: string;
+  createdAt: string;
+}
+
 export interface PagarPayrollCycleRun {
   id: string;
   tenantScope: string;
   monthYear: string; // YYYY-MM
   monthMode: PagarMonthCalculationMode;
-  status: 'DRAFT' | 'FINALIZED' | 'DISBURSED';
+  status: PagarPayrollRunStage;
   lines: PagarPayrollLine[];
   totalGross: number;
   totalDeductions: number;
   totalNetPay: number;
   generatedAt: string;
+  lockedAt?: string;
   disbursedAt?: string;
+  reversedAt?: string;
+  reversalReason?: string;
+  approvalHistory?: Array<{
+    stage: PagarPayrollRunStage;
+    actor: string;
+    actedAt: string;
+    notes?: string;
+  }>;
   notes?: string;
 }
 
@@ -407,11 +500,15 @@ export function evaluateStaffPunch(params: {
   fineAmount: number;
 } {
   const { shift, rules, punchInTime, punchOutTime, isWeeklyOff, isHoliday } = params;
-  const inMin = parsePagarTimeToMinutes(punchInTime);
+  let inMin = parsePagarTimeToMinutes(punchInTime);
   const startMin = parsePagarTimeToMinutes(shift.startTime);
   let endMin = parsePagarTimeToMinutes(shift.endTime);
   if (endMin <= startMin) {
     endMin += 24 * 60; // Overnight warden/hostel shift
+    // Unwrap post-midnight punch-in (e.g., 00:10 on a 21:00-06:00 shift)
+    if (inMin < startMin - 360) {
+      inMin += 24 * 60;
+    }
   }
 
   let outMin = punchOutTime ? parsePagarTimeToMinutes(punchOutTime) : endMin;
@@ -419,7 +516,12 @@ export function evaluateStaffPunch(params: {
     outMin += 24 * 60;
   }
 
-  const workedMinutes = Math.max(0, outMin - inMin);
+  const rawSpan = Math.max(0, outMin - inMin);
+  const unpaidBreak =
+    shift.breakMinutes && shift.isBreakPaid === false && rawSpan > shift.breakMinutes + 60
+      ? shift.breakMinutes
+      : 0;
+  const workedMinutes = Math.max(0, rawSpan - unpaidBreak);
   const requiredMinutes =
     shift.shiftType === 'FLEXI' ? shift.targetMinutes : Math.max(60, endMin - startMin);
 
@@ -570,7 +672,8 @@ export function calculatePagarBookPayrollLine(params: {
   let holidayDays = 0;
   let lateCount = 0;
   let workedMinutesSum = 0;
-  let approvedOtMinutes = 0;
+  let approvedRegularOtMinutes = 0;
+  let approvedHolidayWoOtMinutes = 0;
   let instanceLateEarlyFineMinor = 0;
 
   for (const rec of params.records) {
@@ -578,9 +681,16 @@ export function calculatePagarBookPayrollLine(params: {
     workedMinutesSum += rec.workedMinutes;
     if (rec.lateMinutes > 0 || rec.status === 'L') lateCount += 1;
     if (rec.overtimeMinutes > 0 && (rec.overtimeApproved || !params.rules.requireOtApproval)) {
-      approvedOtMinutes += rec.overtimeMinutes;
+      if (rec.status === 'WO' || rec.status === 'H') {
+        approvedHolidayWoOtMinutes += rec.overtimeMinutes;
+      } else {
+        approvedRegularOtMinutes += rec.overtimeMinutes;
+      }
     }
-    instanceLateEarlyFineMinor += toMinorUnits(rec.fineAmount || 0);
+    // Avoid double-deducting stored per-instance fine when SLAB_N_LATES_HALF_DAY is active
+    if (!(params.rules.enableLateFine && params.rules.lateFineMode === 'SLAB_N_LATES_HALF_DAY')) {
+      instanceLateEarlyFineMinor += toMinorUnits(rec.fineAmount || 0);
+    }
 
     switch (rec.status) {
       case 'P':
@@ -630,8 +740,12 @@ export function calculatePagarBookPayrollLine(params: {
   const baseSalaryMonthly = roundMoney(params.basicPay + fixedAllowancesMonthly);
   const payRatio = denominator > 0 ? Math.max(0, Math.min(1, payableDays / denominator)) : 0;
 
+  const totalApprovedOtMinutes = approvedRegularOtMinutes + approvedHolidayWoOtMinutes;
   const workedHours = roundMoney(workedMinutesSum / 60);
-  const approvedOtHours = roundMoney(approvedOtMinutes / 60);
+  const regularHoursForHourly = roundMoney(Math.max(0, workedMinutesSum - totalApprovedOtMinutes) / 60);
+  const approvedRegularOtHours = roundMoney(approvedRegularOtMinutes / 60);
+  const approvedHolidayWoOtHours = roundMoney(approvedHolidayWoOtMinutes / 60);
+  const approvedOtHours = roundMoney(totalApprovedOtMinutes / 60);
 
   let basicEarnedMinor = 0;
   let hraEarnedMinor = 0;
@@ -666,7 +780,8 @@ export function calculatePagarBookPayrollLine(params: {
       toMinorUnits(params.hostelDutyAllowance + params.nightDutyAllowance + params.transportAllowance)
     );
   } else if (params.salaryBasis === 'HOURLY') {
-    earnedBasePayMinor = Math.round(toMinorUnits(params.hourlyRate) * workedHours);
+    // Pay regular hours at base hourly rate; overtime hours are paid separately via overtimePayMinor
+    earnedBasePayMinor = Math.round(toMinorUnits(params.hourlyRate) * regularHoursForHourly);
     basicEarnedMinor = earnedBasePayMinor;
     otherAllowEarnedMinor = Math.round(toMinorUnits(params.transportAllowance));
   } else {
@@ -687,9 +802,9 @@ export function calculatePagarBookPayrollLine(params: {
       ? toMinorUnits(params.hourlyRate)
       : Math.round(perDayMinor / 8);
 
-  const overtimePayMinor = Math.round(
-    hourlyEquivMinor * params.rules.overtimeMultiplier * approvedOtHours
-  );
+  const overtimePayMinor =
+    Math.round(hourlyEquivMinor * params.rules.overtimeMultiplier * approvedRegularOtHours) +
+    Math.round(hourlyEquivMinor * params.rules.weeklyOffHolidayOtMultiplier * approvedHolidayWoOtHours);
 
   // Additional work/substitute units bonus for non-WORK_BASIS staff (or 0 if already counted in base)
   const workBasisPayMinor =
@@ -868,5 +983,240 @@ export function calculateStudentAttendanceSummary(
     attendancePct,
     isShortAttendance: totalSessions > 0 && attendancePct < 75,
     subjectBreakdown,
+  };
+}
+
+// ============================================================================
+// ENTERPRISE HRMS EXTENSIONS: STATUTORY COMPLIANCE, F&F EXIT, POLICIES & SPECIALIZATION
+// ============================================================================
+
+export interface PagarPtSlab {
+  minGross: number;
+  maxGross: number;
+  monthlyTax: number;
+}
+
+export interface PagarStatutoryComplianceConfig {
+  effectiveFrom: string; // YYYY-MM-DD
+  epfEnabled: boolean;
+  epfEmployeePct: number;
+  epfEmployerPct: number;
+  epfWageCeiling: number;
+  esiEnabled: boolean;
+  esiEmployeePct: number;
+  esiEmployerPct: number;
+  esiGrossCeiling: number;
+  ptState: string;
+  ptSlabs: PagarPtSlab[];
+  lwfEnabled: boolean;
+  lwfMonthlyEmployee: number;
+  lwfMonthlyEmployer: number;
+  gratuityYearsEligibility: number;
+  gratuityFormulaFactor: number; // default 15/26
+}
+
+export interface PagarStatutoryBreakup {
+  epfEmployee: number;
+  epfEmployer: number;
+  esiEmployee: number;
+  esiEmployer: number;
+  professionalTax: number;
+  lwfEmployee: number;
+  lwfEmployer: number;
+}
+
+export interface PagarLeavePolicyRule {
+  leaveType: PagarLeaveType;
+  annualQuota: number;
+  monthlyAccrualRate: number;
+  maxCarryForward: number;
+  encashableOnExit: boolean;
+  allowHalfDay: boolean;
+  allowNegativeBalance: boolean;
+}
+
+export interface PagarOnboardingRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  department: string;
+  joiningDate: string;
+  checklist: Array<{ key: string; label: string; completed: boolean }>;
+  appointmentLetterIssued: boolean;
+  bankVerified: boolean;
+  overallStatus: 'IN_PROGRESS' | 'COMPLETED';
+}
+
+export interface PagarSalaryRevisionRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  effectiveFromDate: string;
+  oldBasicPay: number;
+  oldHra: number;
+  oldDa: number;
+  newBasicPay: number;
+  newHra: number;
+  newDa: number;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: string;
+  createdAt: string;
+}
+
+export interface PagarExitSettlementRecord {
+  id: string;
+  staffId: string;
+  staffName: string;
+  department: string;
+  resignationDate: string;
+  lastWorkingDate: string;
+  noticePeriodDays: number;
+  completedServiceYears: number;
+  remainingWorkingDays: number;
+  encashablePlDays: number;
+  remainingSalaryPayable: number;
+  leaveEncashmentAmount: number;
+  gratuityAmount: number;
+  loanRecoveryDeducted: number;
+  netFinalSettlement: number;
+  managerApproved: boolean;
+  hrApproved: boolean;
+  assetCleared: boolean;
+  status: 'INITIATED' | 'SETTLED' | 'CANCELLED';
+  relievingLetterRef?: string;
+  reason: string;
+}
+
+export interface PagarTeacherSubstitutionEntry {
+  id: string;
+  date: string;
+  monthYear: string;
+  absentTeacherId: string;
+  absentTeacherName: string;
+  substituteTeacherId: string;
+  substituteTeacherName: string;
+  cohort: string;
+  subject: string;
+  period: string;
+  allowanceAmount: number;
+  approved: boolean;
+}
+
+export interface PagarWardenDutyHandover {
+  id: string;
+  date: string;
+  buildingName: string;
+  shiftLabel: string;
+  outgoingWardenId: string;
+  outgoingWardenName: string;
+  incomingWardenId: string;
+  incomingWardenName: string;
+  headcountPresent: number;
+  headcountOnLeave: number;
+  emergencyNotes: string;
+  acknowledged: boolean;
+}
+
+export function calculateStatutoryCompliance(params: {
+  earnedBasic: number;
+  grossEarnings: number;
+  config: PagarStatutoryComplianceConfig;
+}): PagarStatutoryBreakup {
+  const { earnedBasic, grossEarnings, config } = params;
+  const epfEligibleWage = Math.min(earnedBasic, config.epfWageCeiling);
+  const epfEmployee =
+    config.epfEnabled && earnedBasic > 0
+      ? fromMinorUnits(Math.round((toMinorUnits(epfEligibleWage) * config.epfEmployeePct) / 100))
+      : 0;
+  const epfEmployer =
+    config.epfEnabled && earnedBasic > 0
+      ? fromMinorUnits(Math.round((toMinorUnits(epfEligibleWage) * config.epfEmployerPct) / 100))
+      : 0;
+
+  const esiEligible = config.esiEnabled && grossEarnings > 0 && grossEarnings <= config.esiGrossCeiling;
+  const esiEmployee = esiEligible
+    ? fromMinorUnits(Math.round((toMinorUnits(grossEarnings) * config.esiEmployeePct) / 100))
+    : 0;
+  const esiEmployer = esiEligible
+    ? fromMinorUnits(Math.round((toMinorUnits(grossEarnings) * config.esiEmployerPct) / 100))
+    : 0;
+
+  let professionalTax = 0;
+  if (grossEarnings > 0) {
+    const matchedSlab = config.ptSlabs.find(
+      (s) => grossEarnings >= s.minGross && grossEarnings <= s.maxGross
+    );
+    if (matchedSlab) professionalTax = roundMoney(matchedSlab.monthlyTax);
+  }
+
+  const lwfEmployee = config.lwfEnabled && grossEarnings > 0 ? roundMoney(config.lwfMonthlyEmployee) : 0;
+  const lwfEmployer = config.lwfEnabled && grossEarnings > 0 ? roundMoney(config.lwfMonthlyEmployer) : 0;
+
+  return {
+    epfEmployee,
+    epfEmployer,
+    esiEmployee,
+    esiEmployer,
+    professionalTax,
+    lwfEmployee,
+    lwfEmployer,
+  };
+}
+
+export function detectShiftOverlap(
+  a: Pick<PagarShiftConfig, 'startTime' | 'endTime'>,
+  b: Pick<PagarShiftConfig, 'startTime' | 'endTime'>
+): boolean {
+  const normalize = (s: Pick<PagarShiftConfig, 'startTime' | 'endTime'>): [number, number] => {
+    const st = parsePagarTimeToMinutes(s.startTime);
+    let en = parsePagarTimeToMinutes(s.endTime);
+    if (en <= st) en += 1440;
+    return [st, en];
+  };
+  const [a1, a2] = normalize(a);
+  const [b1, b2] = normalize(b);
+  return Math.max(a1, b1) < Math.min(a2, b2);
+}
+
+export function calculateFullAndFinalSettlement(params: {
+  monthlyGross: number;
+  lastDrawnBasicPlusDa: number;
+  remainingWorkingDays: number;
+  encashablePlDays: number;
+  completedServiceYears: number;
+  outstandingLoanAmount: number;
+  config: PagarStatutoryComplianceConfig;
+}): {
+  remainingSalaryPayable: number;
+  leaveEncashmentAmount: number;
+  gratuityAmount: number;
+  loanRecoveryDeducted: number;
+  netFinalSettlement: number;
+} {
+  const dailyGrossMinor = Math.round(toMinorUnits(params.monthlyGross) / 30);
+  const dailyBasicDaMinor = Math.round(toMinorUnits(params.lastDrawnBasicPlusDa) / 26);
+
+  const remainingSalaryMinor = Math.round(dailyGrossMinor * Math.max(0, params.remainingWorkingDays));
+  const leaveEncashmentMinor = Math.round(dailyBasicDaMinor * Math.max(0, params.encashablePlDays));
+  const gratuityMinor =
+    params.completedServiceYears >= params.config.gratuityYearsEligibility
+      ? Math.round(
+          toMinorUnits(params.lastDrawnBasicPlusDa) *
+            params.config.gratuityFormulaFactor *
+            Math.floor(params.completedServiceYears)
+        )
+      : 0;
+
+  const grossPayableMinor = remainingSalaryMinor + leaveEncashmentMinor + gratuityMinor;
+  const loanRecoveryMinor = Math.min(grossPayableMinor, toMinorUnits(Math.max(0, params.outstandingLoanAmount)));
+  const netMinor = Math.max(0, grossPayableMinor - loanRecoveryMinor);
+
+  return {
+    remainingSalaryPayable: fromMinorUnits(remainingSalaryMinor),
+    leaveEncashmentAmount: fromMinorUnits(leaveEncashmentMinor),
+    gratuityAmount: fromMinorUnits(gratuityMinor),
+    loanRecoveryDeducted: fromMinorUnits(loanRecoveryMinor),
+    netFinalSettlement: fromMinorUnits(netMinor),
   };
 }
