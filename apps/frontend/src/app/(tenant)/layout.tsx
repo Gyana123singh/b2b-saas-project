@@ -456,7 +456,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
           LEFT SIDEBAR: Industry-Aware Dynamic Navigation (250px expanded / 72px collapsed)
          ========================================================================= */}
       <aside
-        className={`bg-surface-sidebar border-r border-line flex flex-col justify-between shrink-0 transition-all duration-200 z-30 sticky top-0 h-screen select-none ${
+        className={`bg-surface-sidebar border-r border-line flex flex-col justify-between shrink-0 transition-all duration-200 z-30 sticky top-0 h-screen select-none print:hidden ${
           isSidebarCollapsed ? 'w-[72px]' : 'w-[250px]'
         }`}
       >
@@ -784,7 +784,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
          ========================================================================= */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Navigation Bar */}
-        <header className="h-16 px-6 bg-surface-card border-b border-line flex items-center justify-between sticky top-0 z-20 shadow-xs">
+        <header className="h-16 px-6 bg-surface-card border-b border-line flex items-center justify-between sticky top-0 z-20 shadow-xs print:hidden">
           {/* Left: Breadcrumbs & Industry Badge */}
           <div className="flex items-center gap-2.5 truncate">
             <span className="text-xs font-semibold text-ink-muted">
@@ -1050,7 +1050,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
         </header>
 
         {/* Main Page Workspace Content (Protected by Plan Entitlements & Role Isolation) */}
-        <main className="flex-1 p-6 overflow-y-auto">
+        <main className="flex-1 p-6 overflow-y-auto print:p-0 print:overflow-visible">
           {!isPlanRoutePermitted ? (
             <PlanModuleGate
               planName={entitlements.planName}

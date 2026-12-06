@@ -113,6 +113,7 @@ interface TimetableStoreState {
 
   // Creation & selection
   setActiveTimetable: (id: string) => void;
+  addSubject: (subject: Omit<IAcademicSubjectRef, 'id'> & { id?: string }) => IAcademicSubjectRef;
   setActiveActor: (role: TimetableStoreState['activeActorRole'], teacherId?: string, name?: string) => void;
   createTimetable: (input: {
     name: string;
@@ -1232,6 +1233,23 @@ export const useTimetableStore = create<TimetableStoreState>()(
           ),
           auditLogs: [makeAudit(s.activeActorName, s.activeActorRole, 'REMINDERS', 'RETRIED_DELIVERY', logId, 'Retried failed notification delivery'), ...s.auditLogs],
         })),
+
+      addSubject: (subject) => {
+        const created: IAcademicSubjectRef = {
+          id: subject.id || `sub-${Date.now()}`,
+          code: subject.code.trim().toUpperCase(),
+          name: subject.name.trim(),
+          department: subject.department || 'General',
+          streams: subject.streams.length > 0 ? subject.streams : ['SCIENCE'],
+          eligibleClasses: subject.eligibleClasses,
+          isPractical: subject.isPractical,
+          defaultRoomId: subject.defaultRoomId,
+        };
+        set((s) => ({
+          subjects: [created, ...s.subjects],
+        }));
+        return created;
+      },
     }),
     {
       name: 'businessos-web-timetable-v1',

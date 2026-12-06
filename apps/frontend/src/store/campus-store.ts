@@ -72,8 +72,12 @@ export interface WebCampusStudent {
   rollNo: string;
   admissionNo: string;
   name: string;
-  stream: StreamType;
+  email?: string;
+  stream: StreamType | string;
   year: string;
+  classId?: string;
+  className?: string;
+  section?: string;
   batch: string;
   parentId: string;
   parentName: string;
@@ -488,6 +492,18 @@ interface WebCampusState {
   wardenAuditLogs: WardenAuditLog[];
 
   submitLeaveRequest: (input: Omit<WebLeaveRequest, 'id' | 'status' | 'submittedAt'>) => void;
+  addStudent: (
+    input: Omit<
+      WebCampusStudent,
+      'id' | 'movementStatus' | 'attendancePct' | 'cgpa' | 'feesPaidINR' | 'totalFeesINR'
+    > &
+      Partial<
+        Pick<
+          WebCampusStudent,
+          'id' | 'movementStatus' | 'attendancePct' | 'cgpa' | 'feesPaidINR' | 'totalFeesINR'
+        >
+      >,
+  ) => WebCampusStudent;
   parentApproveLeave: (leaveId: string, remarks?: string) => void;
   parentRejectLeave: (leaveId: string, remarks?: string) => void;
   wardenApproveLeave: (leaveId: string, remarks?: string) => void;
@@ -1639,6 +1655,39 @@ export const useWebCampusStore = create<WebCampusState>()(
           drills: s.drills.map((d) => (d.id === drillId ? { ...d, status: 'COMPLETED', accountedCount, durationMinutes } : d)),
           wardenAuditLogs: [makeAudit(s.activeWardenActor, s.activeWardenRole, 'EMERGENCY_DRILL', 'COMPLETED', drillId, `Accounted ${accountedCount} residents in ${durationMinutes} min`), ...s.wardenAuditLogs],
         })),
+
+      addStudent: (input) => {
+        const created: WebCampusStudent = {
+          id: input.id || `cstu-${Date.now()}`,
+          rollNo: input.rollNo,
+          admissionNo: input.admissionNo,
+          name: input.name,
+          email: input.email,
+          stream: (input.stream || 'SCIENCE').trim().toUpperCase(),
+          year: input.year || '1st Year',
+          classId: input.classId,
+          className: input.className,
+          section: input.section ? input.section.trim().toUpperCase() : undefined,
+          batch: input.batch,
+          parentId: input.parentId,
+          parentName: input.parentName,
+          parentPhone: input.parentPhone,
+          isHosteller: Boolean(input.isHosteller),
+          buildingId: input.buildingId,
+          buildingName: input.buildingName,
+          roomNumber: input.roomNumber,
+          movementStatus: input.movementStatus || 'INSIDE_CAMPUS',
+          attendancePct: input.attendancePct ?? 100,
+          cgpa: input.cgpa ?? 8.5,
+          feesPaidINR: input.feesPaidINR ?? 0,
+          totalFeesINR: input.totalFeesINR ?? 150000,
+        };
+        set((s) => ({
+          students: [created, ...s.students],
+          totalStudents: s.students.length + 1,
+        }));
+        return created;
+      },
     }),
     {
       name: 'businessos-web-campus-v1',

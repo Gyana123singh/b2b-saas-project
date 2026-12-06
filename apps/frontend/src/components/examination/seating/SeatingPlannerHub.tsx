@@ -2,32 +2,21 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeftRight,
   Building2,
-  Eye,
   FileSpreadsheet,
-  LayoutGrid,
   Move,
   Printer,
   Settings,
-  Sparkles,
-  Tag,
 } from 'lucide-react';
 import { computeRoomPhysicalCapacity } from '@businessos/shared';
 import { useSeatingPlannerStore } from '@/store/seating-planner-store';
 import { RoomLayoutDesignerPanel } from './RoomLayoutDesignerPanel';
-import { SeatingGeneratorManualEditorPanel } from './SeatingGeneratorManualEditorPanel';
 import { SeatingSlipsReportsSettingsPanel } from './SeatingSlipsReportsSettingsPanel';
 
 type PlannerSubTab =
   | 'ROOMS'
   | 'DESIGNER'
-  | 'TABLES'
-  | 'GENERATE'
-  | 'MANUAL_EDITOR'
-  | 'CHART'
   | 'SLIPS'
-  | 'TABLE_LABELS'
   | 'REPORTS'
   | 'SETTINGS';
 
@@ -53,12 +42,7 @@ export function SeatingPlannerHub({ onToast }: { onToast: (msg: string, isErr?: 
   const navItems: { id: PlannerSubTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'ROOMS', label: '1. Exam Rooms', icon: Building2 },
     { id: 'DESIGNER', label: '2. Visual Layout Designer', icon: Move },
-    { id: 'TABLES', label: '3. Table & Seat Matrix', icon: LayoutGrid },
-    { id: 'GENERATE', label: '4. Generate & Approve', icon: Sparkles },
-    { id: 'MANUAL_EDITOR', label: '5. Manual Seat Editor', icon: ArrowLeftRight },
-    { id: 'CHART', label: '6. Room Seating Chart', icon: Eye },
     { id: 'SLIPS', label: '7. Student Slips & Print', icon: Printer },
-    { id: 'TABLE_LABELS', label: '8. Table-Wise Labels', icon: Tag },
     { id: 'REPORTS', label: '9. Seating Reports', icon: FileSpreadsheet },
     { id: 'SETTINGS', label: '10. Seating Settings', icon: Settings },
   ];
@@ -113,13 +97,10 @@ export function SeatingPlannerHub({ onToast }: { onToast: (msg: string, isErr?: 
         })}
       </div>
 
-      {(subTab === 'ROOMS' || subTab === 'DESIGNER' || subTab === 'TABLES') && (
+      {(subTab === 'ROOMS' || subTab === 'DESIGNER') && (
         <RoomLayoutDesignerPanel subView={subTab} onToast={onToast} />
       )}
-      {(subTab === 'GENERATE' || subTab === 'MANUAL_EDITOR' || subTab === 'CHART') && (
-        <SeatingGeneratorManualEditorPanel subView={subTab} onToast={onToast} />
-      )}
-      {(subTab === 'SLIPS' || subTab === 'TABLE_LABELS' || subTab === 'REPORTS' || subTab === 'SETTINGS') && (
+      {(subTab === 'SLIPS' || subTab === 'REPORTS' || subTab === 'SETTINGS') && (
         <SeatingSlipsReportsSettingsPanel subView={subTab} onToast={onToast} />
       )}
     </div>

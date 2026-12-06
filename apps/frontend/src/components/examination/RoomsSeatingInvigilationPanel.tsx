@@ -30,6 +30,7 @@ import { SEED_TEACHERS } from '../../store/timetable-seed';
 interface Props {
   subView: 'ROOMS' | 'SEATING' | 'INVIGILATION' | 'ATTENDANCE';
   onToast: (msg: string, isErr?: boolean) => void;
+  canManageInvigilators?: boolean;
 }
 
 const STRATEGIES: { value: SeatingStrategy; label: string }[] = [
@@ -42,7 +43,11 @@ const STRATEGIES: { value: SeatingStrategy; label: string }[] = [
   { value: 'CUSTOM_MANUAL', label: 'Custom Manual Layout' },
 ];
 
-export function RoomsSeatingInvigilationPanel({ subView, onToast }: Props) {
+export function RoomsSeatingInvigilationPanel({
+  subView,
+  onToast,
+  canManageInvigilators = true,
+}: Props) {
   const store = useExaminationStore();
   const campusStudents = useWebCampusStore((s) => s.students);
 
@@ -437,7 +442,8 @@ export function RoomsSeatingInvigilationPanel({ subView, onToast }: Props) {
     const examDuties = store.invigilatorAssignments.filter((d) => d.examId === activeExam?.id);
     return (
       <div className="space-y-5">
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+        {canManageInvigilators ? (
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-indigo-600" /> Assign Room Invigilators & Prevent Conflicts
@@ -519,6 +525,16 @@ export function RoomsSeatingInvigilationPanel({ subView, onToast }: Props) {
             Live Guards Active: Faculty on approved leave ({Object.keys(store.teacherUnavailableDates).join(', ')}), overlapping time duties, and own-subject restrictions are automatically blocked.
           </div>
         </div>
+        ) : (
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex items-center justify-between">
+            <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-indigo-600" /> Exam Invigilation Duty Roster ({examDuties.length})
+            </div>
+            <span className="px-3 py-1 bg-slate-200/80 text-slate-700 rounded-xl text-xs font-bold">
+              View-Only Duty Roster
+            </span>
+          </div>
+        )}
 
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
           <table className="w-full text-sm text-left">
@@ -530,7 +546,7 @@ export function RoomsSeatingInvigilationPanel({ subView, onToast }: Props) {
                 <th className="px-4 py-3">Main Invigilator</th>
                 <th className="px-4 py-3">Assistant Invigilator</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Action</th>
+                {canManageInvigilators && <th className="px-4 py-3 text-right">Action</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -545,11 +561,13 @@ export function RoomsSeatingInvigilationPanel({ subView, onToast }: Props) {
                   <td className="px-4 py-3 font-semibold text-slate-800">{d.mainInvigilatorName}</td>
                   <td className="px-4 py-3 text-slate-600">{d.assistantInvigilatorName || '—'}</td>
                   <td className="px-4 py-3"><span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700">{d.status}</span></td>
-                  <td className="px-4 py-3 text-right">
-                    <button onClick={() => store.removeInvigilator(d.id)} className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg">
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
+                  {canManageInvigilators && (
+                    <td className="px-4 py-3 text-right">
+                      <button onClick={() => store.removeInvigilator(d.id)} className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

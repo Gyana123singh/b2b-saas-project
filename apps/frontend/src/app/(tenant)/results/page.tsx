@@ -4,14 +4,44 @@ import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Award, CheckCircle2, FileText, Printer, Search } from 'lucide-react';
 import { useExaminationStore } from '@/store/examination-store';
+import { useAuthStore } from '@/store/auth-store';
+import { resolveExamRolePolicy } from '@/lib/exam-role-access';
 
 export default function ResultsPage() {
   const { examinations, results, generatedReportCards } = useExaminationStore();
-  const [selectedExamId, setSelectedExamId] = useState(examinations.find((e) => e.resultStatus === 'PUBLISHED')?.id || examinations[0]?.id || '');
+  const { activeMembership, previewRoleId } = useAuthStore();
+  const examPolicy = useMemo(
+    () =>
+      resolveExamRolePolicy({
+        baseRole: activeMembership?.role,
+        previewRoleId,
+        roleTitle: activeMembership?.title,
+      }),
+    [activeMembership?.role, activeMembership?.title, previewRoleId]
+  );
+
+  const visibleExaminations = useMemo(
+    () =>
+      examPolicy.canViewUnpublishedResults
+        ? examinations
+        : examinations.filter((e) => e.resultStatus === 'PUBLISHED'),
+    [examinations, examPolicy.canViewUnpublishedResults]
+  );
+
+  const [selectedExamId, setSelectedExamId] = useState(
+    visibleExaminations.find((e) => e.resultStatus === 'PUBLISHED')?.id ||
+      visibleExaminations[0]?.id ||
+      ''
+  );
   const [search, setSearch] = useState('');
 
   const filteredResults = useMemo(() => {
     return results
+      .filter((r) =>
+        examPolicy.canViewUnpublishedResults
+          ? true
+          : r.approvalStatus === 'PUBLISHED' || r.approvalStatus === 'LOCKED'
+      )
       .filter((r) => (selectedExamId ? r.examId === selectedExamId : true))
       .filter(
         (r) =>
@@ -19,7 +49,7 @@ export default function ResultsPage() {
           r.rollNo.toLowerCase().includes(search.toLowerCase())
       )
       .sort((a, b) => (a.rank || 999) - (b.rank || 999));
-  }, [results, selectedExamId, search]);
+  }, [results, selectedExamId, search, examPolicy.canViewUnpublishedResults]);
 
   const publishedCount = filteredResults.filter((r) => r.approvalStatus === 'PUBLISHED' || r.approvalStatus === 'LOCKED').length;
 
@@ -27,9 +57,15 @@ export default function ResultsPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-600">
-            Official Academic Registry
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-indigo-600">
+              Official Academic Registry
+            </span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+              {examPolicy.roleLabel}
+              {!examPolicy.canViewUnpublishedResults ? ' • Published Only' : ''}
+            </span>
+          </div>
           <h1 className="text-2xl font-black text-slate-900">Examination Results & Transcripts</h1>
           <p className="text-xs text-slate-500 mt-1">
             Live synchronized class results & frozen report card snapshots from Examination Management.
@@ -37,12 +73,14 @@ export default function ResultsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/examinations"
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl"
-          >
-            Open Examination Command
-          </Link>
+          {examPolicy.canAccessExamCommand && (
+            <Link
+              href="/examinations"
+              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl"
+            >
+              Open Examination Command
+            </Link>
+          )}
           <button
             onClick={() => window.print()}
             className="px-4 py-2 bg-white border border-slate-200 text-xs font-bold rounded-xl flex items-center gap-1.5"
@@ -83,7 +121,7 @@ export default function ResultsPage() {
           onChange={(e) => setSelectedExamId(e.target.value)}
           className="px-3 py-2 text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl"
         >
-          {examinations.map((ex) => (
+          {visibleExaminations.map((ex) => (
             <option key={ex.id} value={ex.id}>
               {ex.name} ({ex.resultStatus})
             </option>

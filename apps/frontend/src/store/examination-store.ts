@@ -67,6 +67,8 @@ export interface ExaminationStoreState {
   toggleExamTypeActive: (id: string) => void;
 
   createExamination: (exam: IExamination) => { ok: boolean; error?: string };
+  updateExamination: (examId: string, patch: Partial<IExamination>) => { ok: boolean; error?: string };
+  deleteExamination: (examId: string) => void;
   updateExamSubjects: (examId: string, subjects: IExamSubjectConfig[]) => { ok: boolean; conflicts: { id: string; severity: 'ERROR' | 'WARNING'; message: string }[] };
   publishExamTimetable: (examId: string) => { ok: boolean; error?: string; conflicts?: { id: string; severity: 'ERROR' | 'WARNING'; message: string }[] };
   updateExamStatus: (examId: string, status: IExamination['status']) => void;
@@ -225,6 +227,40 @@ export const useExaminationStore = create<ExaminationStoreState>()(
             e.id === examId ? { ...e, status, updatedAt: new Date().toISOString() } : e
           ),
         })),
+
+      updateExamination: (examId, patch) => {
+        const state = get();
+        if (
+          patch.code &&
+          state.examinations.some(
+            (e) => e.id !== examId && e.code.toLowerCase() === patch.code!.trim().toLowerCase()
+          )
+        ) {
+          return { ok: false, error: `Examination code "${patch.code}" already exists.` };
+        }
+        set({
+          examinations: state.examinations.map((e) =>
+            e.id === examId
+              ? {
+                  ...e,
+                  ...patch,
+                  code: patch.code ? patch.code.trim().toUpperCase() : e.code,
+                  updatedAt: new Date().toISOString(),
+                }
+              : e
+          ),
+        });
+        return { ok: true };
+      },
+
+      deleteExamination: (examId) =>
+        set((s) => {
+          const remaining = s.examinations.filter((e) => e.id !== examId);
+          return {
+            examinations: remaining,
+            activeExamId: s.activeExamId === examId ? remaining[0]?.id || '' : s.activeExamId,
+          };
+        }),
 
       upsertRoom: (room) =>
         set((s) => ({

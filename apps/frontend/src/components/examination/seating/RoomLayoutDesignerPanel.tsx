@@ -5,9 +5,9 @@ import {
   AlertTriangle,
   Copy,
   Grid,
-  Layers,
   Maximize2,
   Plus,
+  Printer,
   Redo2,
   RotateCw,
   Save,
@@ -31,7 +31,7 @@ import {
 import { useSeatingPlannerStore } from '@/store/seating-planner-store';
 
 interface Props {
-  subView: 'ROOMS' | 'DESIGNER' | 'TABLES';
+  subView: 'ROOMS' | 'DESIGNER';
   onToast: (msg: string, isErr?: boolean) => void;
 }
 
@@ -77,9 +77,6 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
   const [customAddCount, setCustomAddCount] = useState(1);
   const [customAddSeats, setCustomAddSeats] = useState(5);
   const [customAddShape, setCustomAddShape] = useState<TableShape>('RECTANGLE');
-  const [newTableSeats, setNewTableSeats] = useState(4);
-  const [newTableCount, setNewTableCount] = useState(1);
-  const [newTableShape, setNewTableShape] = useState<TableShape>('RECTANGLE');
 
   // ---------- VISUAL CANVAS STATE ----------
   const [draftTables, setDraftTables] = useState<IExaminationTable[] | null>(null);
@@ -543,10 +540,59 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
       dragTargetRef.current = null;
     };
 
+    const contentBottom = Math.max(
+      activeRoom.canvasHeight,
+      ...tables.map((t) => t.positionY + t.height + 32),
+      ...elements.map((el) => el.y + el.height + 32)
+    );
+    const printWidthScale = Math.min(1, 980 / Math.max(1, activeRoom.canvasWidth));
+
     return (
       <div className="space-y-4">
+        <style jsx global>{`
+          @media print {
+            @page {
+              size: A4 landscape;
+              margin: 10mm;
+            }
+            .a4-print-canvas-wrap {
+              overflow: visible !important;
+              border: none !important;
+              background: #ffffff !important;
+              padding: 0 !important;
+            }
+            .a4-print-canvas {
+              width: var(--a4-canvas-w) !important;
+              height: var(--a4-canvas-h) !important;
+              zoom: var(--a4-width-scale);
+              box-shadow: none !important;
+              border-width: 1px !important;
+            }
+            .a4-print-item {
+              break-inside: avoid;
+              page-break-inside: avoid;
+            }
+          }
+        `}</style>
+
+        {/* A4 Print Header (only visible when printing) */}
+        <div className="hidden print:flex items-center justify-between border-b border-slate-300 pb-2 mb-2">
+          <div>
+            <div className="text-base font-black text-slate-900">
+              Examination Room Seating Layout — {activeRoom.roomNumber}
+            </div>
+            <div className="text-xs text-slate-600">
+              {activeRoom.building || 'Main Campus'} • Floor {activeRoom.floor || 'Ground'} • Layout v{activeRoom.layoutVersion}
+            </div>
+          </div>
+          <div className="text-right text-xs font-bold text-slate-800">
+            <div>{capSummary.activeSeats} Active Seats</div>
+            <div className="text-[11px] font-normal text-slate-500">{capSummary.activeTables} Physical Tables</div>
+          </div>
+        </div>
+
         {/* Designer Top Bar */}
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={activeRoom.id}
@@ -623,11 +669,19 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
             >
               <Save className="w-3.5 h-3.5" /> Save Layout
             </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3.5 py-1.5 text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white rounded-lg flex items-center gap-1.5"
+              title="Print room seating layout formatted for A4 landscape paper"
+            >
+              <Printer className="w-3.5 h-3.5" /> Print A4
+            </button>
           </div>
         </div>
 
         {/* Palette Strip: Flexible Custom Tables + Quick Presets */}
-        <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-2xl p-3 text-xs print:hidden">
           <span className="font-bold text-slate-700">Quick Table:</span>
           {[1, 2, 3].map((cnt) => (
             <button
@@ -723,9 +777,9 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
         </div>
 
         {/* Canvas + Inspector Grid */}
-        <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 xl:grid-cols-4 gap-4 print:block">
           {/* Interactive Scaled Floor Canvas */}
-          <div className="xl:col-span-3 bg-slate-100 border border-slate-300 rounded-2xl p-4 overflow-auto">
+          <div className="xl:col-span-3 bg-slate-100 border border-slate-300 rounded-2xl p-4 overflow-auto a4-print-canvas-wrap print:w-full">
             <div
               ref={canvasRef}
               onPointerMove={handleCanvasPointerMove}
@@ -734,12 +788,15 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
               style={{
                 width: activeRoom.canvasWidth * zoom,
                 height: activeRoom.canvasHeight * zoom,
+                ['--a4-canvas-w' as any]: `${activeRoom.canvasWidth}px`,
+                ['--a4-canvas-h' as any]: `${contentBottom}px`,
+                ['--a4-width-scale' as any]: String(printWidthScale),
                 backgroundImage: snapGrid
                   ? `radial-gradient(#cbd5e1 1px, transparent 1px)`
                   : undefined,
                 backgroundSize: `${20 * zoom}px ${20 * zoom}px`,
               }}
-              className="relative bg-white border-2 border-slate-400 rounded-xl shadow-inner select-none"
+              className="relative bg-white border-2 border-slate-400 rounded-xl shadow-inner select-none a4-print-canvas"
             >
               {/* Visual Physical Room Elements (Non-seat objects) */}
               {elements.map((el) => {
@@ -842,7 +899,7 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
           </div>
 
           {/* Selected Table / Element Property Inspector */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-4 print:hidden">
             {selTable ? (
               <>
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -1029,165 +1086,5 @@ export function RoomLayoutDesignerPanel({ subView, onToast }: Props) {
     );
   }
 
-  // ==========================================
-  // 3. DYNAMIC TABLE & SEAT MATRIX VIEW
-  // ==========================================
-  if (!activeRoom) return <div className="p-6 text-xs text-slate-500">Select an examination room first.</div>;
-  const activePlanAllocs = store.allocations.filter((a) => a.seatingPlanId === store.activePlanId);
-  const summary = computeRoomPhysicalCapacity(activeRoom, activePlanAllocs);
-
-  return (
-    <div className="space-y-5">
-      <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <Layers className="w-4 h-4 text-indigo-600" />
-          <select
-            value={activeRoom.id}
-            onChange={(e) => store.setActiveRoomId(e.target.value)}
-            className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-xl"
-          >
-            {store.rooms.map((r) => (
-              <option key={r.id} value={r.id}>{r.roomNumber} — {r.name}</option>
-            ))}
-          </select>
-          <span className="text-xs font-bold text-slate-700">
-            Total Tables: {summary.totalTables} • Dynamic Seating Capacity: {summary.activeSeats} Seats
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-            Count
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={newTableCount}
-              onChange={(e) => setNewTableCount(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-              className="w-14 px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-bold text-center"
-            />
-          </label>
-          <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
-            Seats/Table
-            <input
-              type="number"
-              min={1}
-              max={50}
-              value={newTableSeats}
-              onChange={(e) => setNewTableSeats(Math.max(1, Math.min(50, Number(e.target.value) || 1)))}
-              className="w-16 px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-black text-indigo-700 text-center"
-            />
-          </label>
-          <select
-            value={newTableShape}
-            onChange={(e) => setNewTableShape(e.target.value as TableShape)}
-            className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-bold"
-          >
-            <option value="RECTANGLE">Rectangle</option>
-            <option value="SQUARE">Square</option>
-            <option value="CIRCULAR">Circular</option>
-            <option value="CUSTOM">Custom</option>
-          </select>
-          <button
-            onClick={() => {
-              store.addTableToRoom(activeRoom.id, newTableSeats, newTableShape, newTableCount);
-              onToast(`Added ${newTableCount} table(s) × ${newTableSeats} seats to ${activeRoom.roomNumber}.`);
-            }}
-            className="px-3.5 py-1.5 bg-indigo-600 text-white text-xs font-bold rounded-xl"
-          >
-            <Plus className="w-3.5 h-3.5 inline mr-1" /> Add Table(s)
-          </button>
-        </div>
-      </div>
-
-      {/* Exact Prompt-Style Room Configuration Table Summary */}
-      <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        <table className="w-full text-xs text-left">
-          <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-bold">
-            <tr>
-              <th className="px-4 py-3">Table</th>
-              <th className="px-4 py-3">Shape & Coordinates</th>
-              <th className="px-4 py-3">Individual Capacity</th>
-              <th className="px-4 py-3">Individual Seat Status Toggles (Available / Reserved / Disabled)</th>
-              <th className="px-4 py-3 text-right">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {activeRoom.tables.map((t) => (
-              <tr key={t.id} className="hover:bg-slate-50">
-                <td className="px-4 py-3 font-mono font-black text-indigo-700">{t.displayNumber}</td>
-                <td className="px-4 py-3 text-slate-600">{t.shape} ({Math.round(t.positionX)}, {Math.round(t.positionY)})</td>
-                <td className="px-4 py-3">
-                  <div className="inline-flex items-center gap-2 bg-slate-100 px-2 py-1 rounded-lg">
-                    <button
-                      onClick={() => {
-                        if (t.seatCount <= 1) return;
-                        const res = store.setTableCapacity(activeRoom.id, t.id, t.seatCount - 1);
-                        if (!res.ok) onToast(res.error || 'Capacity reduction blocked', true);
-                        else onToast(`${t.displayNumber} capacity changed to ${t.seatCount - 1}.`);
-                      }}
-                      className="px-1.5 font-black bg-white rounded border border-slate-200"
-                    >
-                      -
-                    </button>
-                    <span className="font-black text-slate-900">{t.seatCount} Seat{t.seatCount > 1 ? 's' : ''}</span>
-                    <button
-                      onClick={() => {
-                        const res = store.setTableCapacity(activeRoom.id, t.id, Math.min(50, t.seatCount + 1));
-                        if (!res.ok) onToast(res.error || 'Update failed', true);
-                        else onToast(`${t.displayNumber} capacity changed to ${Math.min(50, t.seatCount + 1)}.`);
-                      }}
-                      className="px-1.5 font-black bg-white rounded border border-slate-200"
-                    >
-                      +
-                    </button>
-                  </div>
-                </td>
-                <td className="px-4 py-3">
-                  <div className="flex flex-wrap gap-1.5">
-                    {t.seats.map((seat) => (
-                      <button
-                        key={seat.id}
-                        onClick={() => {
-                          const next: SeatStatus =
-                            seat.status === 'AVAILABLE'
-                              ? 'RESERVED'
-                              : seat.status === 'RESERVED'
-                              ? 'DISABLED'
-                              : 'AVAILABLE';
-                          store.setSeatStatus(activeRoom.id, t.id, seat.id, next);
-                          onToast(`${t.displayNumber}-${seat.seatLabel} set to ${next}.`);
-                        }}
-                        className={`px-2 py-1 rounded-lg font-mono text-[10px] font-bold border ${
-                          seat.status === 'DISABLED'
-                            ? 'bg-rose-100 text-rose-700 border-rose-300'
-                            : seat.status === 'RESERVED'
-                            ? 'bg-amber-100 text-amber-800 border-amber-300'
-                            : 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                        }`}
-                      >
-                        {seat.seatLabel}: {seat.status}
-                      </button>
-                    ))}
-                  </div>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <button
-                    onClick={() => {
-                      const res = store.removeTableFromRoom(activeRoom.id, t.id);
-                      if (!res.ok) onToast(res.error || 'Cannot remove occupied table', true);
-                      else onToast(`Removed ${t.displayNumber}.`);
-                    }}
-                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
+  return null;
 }

@@ -25,6 +25,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
+import { useWebCampusStore } from '@/store/campus-store';
 
 export interface IStudent {
   id: string;
@@ -135,6 +136,8 @@ const FEE_BADGES = {
 
 export default function StudentsPage() {
   const { activeTenant } = useAuthStore();
+  const campusStudents = useWebCampusStore((s) => s.students);
+  const addCampusStudent = useWebCampusStore((s) => s.addStudent);
   const [students, setStudents] = useState<IStudent[]>(INITIAL_STUDENTS);
   const [searchQuery, setSearchQuery] = useState('');
   const [batchFilter, setBatchFilter] = useState('ALL');
@@ -145,13 +148,39 @@ export default function StudentsPage() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [formName, setFormName] = useState('');
   const [formEmail, setFormEmail] = useState('');
+  const [formStream, setFormStream] = useState('SCIENCE');
+  const [formClassName, setFormClassName] = useState('Class XI Science');
+  const [formSection, setFormSection] = useState('A');
   const [formBatch, setFormBatch] = useState('Batch 2026-A (Morning)');
   const [formCourse, setFormCourse] = useState('Advanced Computer Science & AI');
   const [formGuardian, setFormGuardian] = useState('');
   const [formPhone, setFormPhone] = useState('');
 
+  const allStudents = useMemo(() => {
+    const existingIds = new Set(students.map((s) => s.id));
+    const campusMapped: IStudent[] = campusStudents
+      .filter((cs) => !existingIds.has(cs.id))
+      .map((cs) => ({
+        id: cs.id,
+        rollNo: cs.rollNo,
+        name: cs.name,
+        email: cs.email || `${cs.rollNo.toLowerCase()}@campus.edu`,
+        phone: cs.parentPhone,
+        batch: cs.className ? `${cs.className} - ${cs.section || 'A'}` : cs.batch,
+        course: `${cs.stream} (${cs.year})`,
+        guardianName: cs.parentName,
+        guardianPhone: cs.parentPhone,
+        attendancePct: cs.attendancePct,
+        feeStatus: cs.feesPaidINR >= cs.totalFeesINR ? 'PAID' : cs.feesPaidINR > 0 ? 'PARTIAL' : 'PENDING',
+        enrollmentDate: '2026-01-15',
+        gpa: cs.cgpa,
+        avatarBg: 'bg-indigo-100 text-indigo-700',
+      }));
+    return [...students, ...campusMapped];
+  }, [students, campusStudents]);
+
   const filteredStudents = useMemo(() => {
-    return students.filter((s) => {
+    return allStudents.filter((s) => {
       const matchSearch =
         s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         s.rollNo.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -160,20 +189,54 @@ export default function StudentsPage() {
       const matchFee = feeFilter === 'ALL' || s.feeStatus === feeFilter;
       return matchSearch && matchBatch && matchFee;
     });
-  }, [students, searchQuery, batchFilter, feeFilter]);
+  }, [allStudents, searchQuery, batchFilter, feeFilter]);
+
+  const resolveClassIdFromName = (name: string): string => {
+    const norm = name.trim().toLowerCase();
+    if (norm === 'class xi science') return 'cls-xi-sci';
+    if (norm === 'class xii science') return 'cls-xii-sci';
+    if (norm === 'class xi commerce') return 'cls-xi-com';
+    if (norm === 'class xii commerce') return 'cls-xii-com';
+    if (norm === 'class xi arts') return 'cls-xi-art';
+    return `cls-${norm.replace(/[^a-z0-9]+/g, '-')}`;
+  };
 
   const handleAddStudent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName) return;
 
+    const cleanStream = (formStream || 'SCIENCE').trim().toUpperCase();
+    const cleanClass = (formClassName || 'Class XI Science').trim();
+    const cleanSection = (formSection || 'A').trim().toUpperCase();
+    const rollNo = `2026-${cleanStream.slice(0, 3)}-${Math.floor(100 + Math.random() * 900)}`;
+    const stuId = `stu-${Date.now()}`;
+
+    addCampusStudent({
+      id: stuId,
+      rollNo,
+      admissionNo: `ADM-${Math.floor(1000 + Math.random() * 9000)}`,
+      name: formName.trim(),
+      email: formEmail || `${formName.toLowerCase().replace(/\s+/g, '')}@campus.edu`,
+      stream: cleanStream,
+      year: cleanClass.toLowerCase().includes('xii') || cleanClass.toLowerCase().includes('2nd') ? '2nd Year' : '1st Year',
+      classId: resolveClassIdFromName(cleanClass),
+      className: cleanClass,
+      section: cleanSection,
+      batch: `${cleanClass} - ${cleanSection}`,
+      parentId: 'par-1',
+      parentName: formGuardian || 'Parent / Guardian',
+      parentPhone: formPhone || '+1 (555) 000-3344',
+      isHosteller: false,
+    });
+
     const newStudent: IStudent = {
-      id: `stu-${Date.now()}`,
-      rollNo: `2026-REG-${Math.floor(100 + Math.random() * 900)}`,
-      name: formName,
-      email: formEmail || `${formName.toLowerCase().replace(/\s+/g, '')}@beacon.edu`,
+      id: stuId,
+      rollNo,
+      name: formName.trim(),
+      email: formEmail || `${formName.toLowerCase().replace(/\s+/g, '')}@campus.edu`,
       phone: formPhone || '+1 (555) 000-1122',
-      batch: formBatch,
-      course: formCourse,
+      batch: `${cleanClass} - ${cleanSection}`,
+      course: `${cleanStream} • ${cleanClass}`,
       guardianName: formGuardian || 'Parent / Guardian',
       guardianPhone: '+1 (555) 000-3344',
       attendancePct: 100,
@@ -198,7 +261,7 @@ export default function StudentsPage() {
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-ink-primary">Students Directory</h1>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-soft text-primary-dark">
-              {students.length} Enrolled
+              {allStudents.length} Enrolled
             </span>
           </div>
           <p className="text-sm text-ink-secondary mt-1">
@@ -476,6 +539,62 @@ export default function StudentsPage() {
                   placeholder="e.g. Aria Montgomery"
                   className="w-full px-3 py-2 bg-surface-subtle border border-line rounded-xl text-ink-primary focus:outline-none focus:border-primary"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-ink-secondary font-medium mb-1">Stream *</label>
+                  <input
+                    type="text"
+                    list="stream-options"
+                    value={formStream}
+                    onChange={(e) => setFormStream(e.target.value)}
+                    placeholder="e.g. SCIENCE"
+                    className="w-full px-3 py-2 bg-surface-subtle border border-line rounded-xl text-ink-primary focus:outline-none focus:border-primary"
+                  />
+                  <datalist id="stream-options">
+                    <option value="SCIENCE" />
+                    <option value="COMMERCE" />
+                    <option value="ARTS" />
+                    <option value="HUMANITIES" />
+                    <option value="COMPUTER_SCIENCE" />
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-ink-secondary font-medium mb-1">Class / Year *</label>
+                  <input
+                    type="text"
+                    list="class-options"
+                    value={formClassName}
+                    onChange={(e) => setFormClassName(e.target.value)}
+                    placeholder="e.g. Class XI Science"
+                    className="w-full px-3 py-2 bg-surface-subtle border border-line rounded-xl text-ink-primary focus:outline-none focus:border-primary"
+                  />
+                  <datalist id="class-options">
+                    <option value="Class XI Science" />
+                    <option value="Class XII Science" />
+                    <option value="Class XI Commerce" />
+                    <option value="Class XII Commerce" />
+                    <option value="Class XI Arts" />
+                  </datalist>
+                </div>
+                <div>
+                  <label className="block text-ink-secondary font-medium mb-1">Section *</label>
+                  <input
+                    type="text"
+                    list="section-options"
+                    value={formSection}
+                    onChange={(e) => setFormSection(e.target.value)}
+                    placeholder="e.g. A"
+                    className="w-full px-3 py-2 bg-surface-subtle border border-line rounded-xl text-ink-primary focus:outline-none focus:border-primary"
+                  />
+                  <datalist id="section-options">
+                    <option value="A" />
+                    <option value="B" />
+                    <option value="C" />
+                    <option value="D" />
+                  </datalist>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

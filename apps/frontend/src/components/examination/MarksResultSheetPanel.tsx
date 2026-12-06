@@ -26,9 +26,17 @@ interface Props {
   subView: 'MARKS' | 'CLASS_RESULT';
   onToast: (msg: string, isErr?: boolean) => void;
   lockedActorTeacherId?: string;
+  canApproveAndLockMarks?: boolean;
+  canPublishResults?: boolean;
 }
 
-export function MarksResultSheetPanel({ subView, onToast, lockedActorTeacherId }: Props) {
+export function MarksResultSheetPanel({
+  subView,
+  onToast,
+  lockedActorTeacherId,
+  canApproveAndLockMarks = true,
+  canPublishResults = true,
+}: Props) {
   const store = useExaminationStore();
   const campusStudents = useWebCampusStore((s) => s.students);
 
@@ -39,7 +47,9 @@ export function MarksResultSheetPanel({ subView, onToast, lockedActorTeacherId }
 
   // ---------- MARKS ENTRY STATE ----------
   const [selectedSubjectCfgId, setSelectedSubjectCfgId] = useState(activeExam?.subjects[0]?.id || '');
-  const [actingAs, setActingAs] = useState<string>(lockedActorTeacherId || 'ADMIN');
+  const [actingAs, setActingAs] = useState<string>(
+    lockedActorTeacherId || (canApproveAndLockMarks ? 'ADMIN' : SEED_TEACHERS[0]?.id || 'tch-1')
+  );
   const [correctionReason, setCorrectionReason] = useState('Re-evaluation / Scrutiny Update');
   const [bulkCompValue, setBulkCompValue] = useState<number>(0);
   const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -170,7 +180,7 @@ export function MarksResultSheetPanel({ subView, onToast, lockedActorTeacherId }
               </span>
             </div>
 
-            {!lockedActorTeacherId && (
+            {!lockedActorTeacherId && canApproveAndLockMarks && (
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-bold text-slate-500">RBAC Acting Identity:</span>
                 <select
@@ -247,7 +257,7 @@ export function MarksResultSheetPanel({ subView, onToast, lockedActorTeacherId }
               >
                 <Send className="w-3.5 h-3.5" /> Submit Sheet
               </button>
-              {actorRole === 'ADMIN' && (
+              {actorRole === 'ADMIN' && canApproveAndLockMarks && (
                 <>
                   <button
                     onClick={() => {
@@ -458,26 +468,30 @@ export function MarksResultSheetPanel({ subView, onToast, lockedActorTeacherId }
           </select>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={() => {
-              const res = store.calculateResultsForExam(activeExam.id, eligibleCandidates);
-              if (!res.ok) onToast(res.error || 'Result calculation blocked.', true);
-              else onToast(`Calculated results for ${res.count} students using configured calculation & grading rules.`);
-            }}
-            className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
-          >
-            <Calculator className="w-3.5 h-3.5" /> Calculate / Recalculate Results
-          </button>
-          <button
-            onClick={() => {
-              const res = store.publishResultsForExam(activeExam.id, 'Principal Office');
-              if (!res.ok) onToast(res.error || 'Publish failed', true);
-              else onToast(`Published ${res.count} results + Report Cards! Historical policy snapshot locked.`);
-            }}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
-          >
-            <Award className="w-3.5 h-3.5" /> Approve & Publish Results
-          </button>
+          {canPublishResults && (
+            <>
+              <button
+                onClick={() => {
+                  const res = store.calculateResultsForExam(activeExam.id, eligibleCandidates);
+                  if (!res.ok) onToast(res.error || 'Result calculation blocked.', true);
+                  else onToast(`Calculated results for ${res.count} students using configured calculation & grading rules.`);
+                }}
+                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+              >
+                <Calculator className="w-3.5 h-3.5" /> Calculate / Recalculate Results
+              </button>
+              <button
+                onClick={() => {
+                  const res = store.publishResultsForExam(activeExam.id, 'Principal Office');
+                  if (!res.ok) onToast(res.error || 'Publish failed', true);
+                  else onToast(`Published ${res.count} results + Report Cards! Historical policy snapshot locked.`);
+                }}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+              >
+                <Award className="w-3.5 h-3.5" /> Approve & Publish Results
+              </button>
+            </>
+          )}
           <button onClick={exportClassSheetCsv} className="px-3 py-2 bg-white border border-slate-200 text-xs font-bold rounded-xl flex items-center gap-1">
             <Download className="w-3.5 h-3.5" /> CSV
           </button>

@@ -11,7 +11,6 @@ import {
   QrCode,
   RotateCcw,
   Settings,
-  Tag,
 } from 'lucide-react';
 import {
   computeRoomPhysicalCapacity,
@@ -26,7 +25,7 @@ import { mapCampusStudentToCandidate, SEED_EXAM_CANDIDATES } from '@/store/exami
 import { useWebCampusStore } from '@/store/campus-store';
 
 interface Props {
-  subView: 'SLIPS' | 'TABLE_LABELS' | 'REPORTS' | 'SETTINGS';
+  subView: 'SLIPS' | 'REPORTS' | 'SETTINGS';
   onToast: (msg: string, isErr?: boolean) => void;
 }
 
@@ -57,7 +56,11 @@ export function SeatingSlipsReportsSettingsPanel({ subView, onToast }: Props) {
   );
 
   // ---------- SLIPS & TEMPLATE CONFIG STATE ----------
-  const [tplId, setTplId] = useState(store.printTemplates[0]?.id || 'tpl-compact-90x60');
+  const [tplId, setTplId] = useState(
+    store.printTemplates.find((t) => t.paperSize === 'A4_SHEET')?.id ||
+      store.printTemplates[0]?.id ||
+      'tpl-compact-90x60'
+  );
   const activeTemplate = useMemo(
     () => store.printTemplates.find((t) => t.id === tplId) || store.printTemplates[0],
     [store.printTemplates, tplId]
@@ -104,8 +107,35 @@ export function SeatingSlipsReportsSettingsPanel({ subView, onToast }: Props) {
   // 1. STUDENT SEATING SLIPS & PRINT DESIGNER
   // ==========================================
   if (subView === 'SLIPS' && activeTemplate) {
+    const effectiveCols =
+      activeTemplate.labelsPerRow <= 2 && activeTemplate.paperSize !== 'SINGLE_SLIP'
+        ? 4
+        : activeTemplate.labelsPerRow;
+
     return (
       <div className="space-y-5">
+        <style jsx global>{`
+          @media print {
+            @page {
+              size: ${activeTemplate.pageOrientation === 'LANDSCAPE' ? 'A4 landscape' : 'A4 portrait'};
+              margin: 8mm;
+            }
+            .slips-a4-grid {
+              display: grid !important;
+              grid-template-columns: repeat(${effectiveCols}, minmax(0, 1fr)) !important;
+              grid-auto-rows: minmax(min-content, auto) !important;
+              width: 100% !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+            .slips-a4-card {
+              break-inside: avoid !important;
+              page-break-inside: avoid !important;
+              -webkit-print-color-adjust: exact !important;
+              print-color-adjust: exact !important;
+            }
+          }
+        `}</style>
         {/* Controls & Customizer Strip */}
         <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-4 print:hidden">
           <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
@@ -198,8 +228,8 @@ export function SeatingSlipsReportsSettingsPanel({ subView, onToast }: Props) {
                 type="number"
                 min={1}
                 max={4}
-                value={activeTemplate.labelsPerRow}
-                onChange={(e) => store.upsertPrintTemplate({ ...activeTemplate, labelsPerRow: Math.max(1, Math.min(4, Number(e.target.value) || 2)) })}
+                value={effectiveCols}
+                onChange={(e) => store.upsertPrintTemplate({ ...activeTemplate, labelsPerRow: Math.max(1, Math.min(4, Number(e.target.value) || 4)) })}
                 className="mt-1 w-full px-2 py-1 bg-white border border-slate-200 rounded-lg"
               />
             </label>
@@ -262,83 +292,86 @@ export function SeatingSlipsReportsSettingsPanel({ subView, onToast }: Props) {
           </div>
         </div>
 
-        {/* Live Scalable Desk Labels Preview Grid */}
+        {/* Live Scalable Desk Labels Preview Grid (4-Column A4 Dynamic Row Height) */}
         <div
-          className="grid gap-3 bg-white p-4 rounded-2xl border border-slate-200"
+          className="grid bg-white p-4 rounded-2xl border border-slate-200 print:border-0 print:p-0 slips-a4-grid"
           style={{
-            gridTemplateColumns: `repeat(${activeTemplate.labelsPerRow}, minmax(0, 1fr))`,
-            gap: `${activeTemplate.verticalGapMm}px ${activeTemplate.horizontalGapMm}px`,
+            gridTemplateColumns: `repeat(${effectiveCols}, minmax(0, 1fr))`,
+            gridAutoRows: 'minmax(min-content, auto)',
+            gap: `${activeTemplate.verticalGapMm}mm ${activeTemplate.horizontalGapMm}mm`,
           }}
         >
           {filteredAllocations.map((alloc) => (
             <div
               key={alloc.id}
               style={{
-                minHeight: `${Math.max(170, Math.round(activeTemplate.labelHeightMm * 3.1))}px`,
-                fontSize: `${activeTemplate.fontSizePt}pt`,
+                minHeight: `${Math.max(120, Math.round(activeTemplate.labelHeightMm * 2.4))}px`,
+                fontSize: `${Math.min(activeTemplate.fontSizePt, 10)}pt`,
               }}
-              className={`bg-white p-3.5 flex flex-col justify-between rounded-xl break-inside-avoid ${
+              className={`bg-white p-2.5 flex flex-col justify-between rounded-xl break-inside-avoid slips-a4-card ${
                 activeTemplate.showCutLines
-                  ? 'border-2 border-dashed border-slate-400'
+                  ? 'border border-dashed border-slate-400'
                   : activeTemplate.showBorder
                   ? 'border-2 border-slate-800'
                   : 'border border-slate-200'
               }`}
             >
               {/* Header */}
-              <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-2">
-                <div className="flex items-center gap-2">
+              <div className="flex items-start justify-between gap-1.5 border-b border-slate-200 pb-1.5">
+                <div className="flex items-center gap-1.5 min-w-0">
                   {activeTemplate.showLogo && (
-                    <div className="w-8 h-8 rounded-lg bg-indigo-700 text-white font-black text-xs flex items-center justify-center shrink-0">
+                    <div className="w-6 h-6 rounded-md bg-indigo-700 text-white font-black text-[9px] flex items-center justify-center shrink-0">
                       NRC
                     </div>
                   )}
-                  <div>
-                    <div className="font-black text-slate-900 leading-tight text-xs">{activeTemplate.collegeName}</div>
+                  <div className="min-w-0">
+                    <div className="font-black text-slate-900 leading-tight text-[10px] truncate">{activeTemplate.collegeName}</div>
                     {activeTemplate.showCollegeAddress && (
-                      <div className="text-[10px] text-slate-500">{activeTemplate.collegeAddress}</div>
+                      <div className="text-[8px] text-slate-500 truncate">{activeTemplate.collegeAddress}</div>
                     )}
-                    <div className="text-[10px] font-bold text-indigo-700">{alloc.examName}</div>
+                    <div className="text-[9px] font-bold text-indigo-700 truncate">{alloc.examName}</div>
                   </div>
                 </div>
                 {activeTemplate.showQrCode && (
-                  <div className="p-1 border border-slate-200 rounded bg-slate-50 text-center">
-                    <QrCode className="w-7 h-7 text-slate-800 mx-auto" />
-                    <div className="text-[8px] font-mono">{alloc.rollNo}</div>
+                  <div className="p-0.5 border border-slate-200 rounded bg-slate-50 text-center shrink-0">
+                    <QrCode className="w-5 h-5 text-slate-800 mx-auto" />
+                    <div className="text-[7px] font-mono">{alloc.rollNo}</div>
                   </div>
                 )}
               </div>
 
               {/* Roll Number Prominent Center + Student & Seat Box */}
-              <div className="py-2 grid grid-cols-3 gap-2 items-center">
-                <div className="col-span-2 space-y-0.5">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">Roll Number</div>
+              <div className="py-1.5 space-y-1.5">
+                <div className="space-y-0.5">
+                  <div className="text-[8px] font-bold uppercase text-slate-400">Roll Number</div>
                   <div
-                    className="font-mono font-black text-slate-950 tracking-wide"
-                    style={{ fontSize: `${activeTemplate.rollNumberFontSizePt}pt`, lineHeight: 1.1 }}
+                    className="font-mono font-black text-slate-950 tracking-wide break-all"
+                    style={{ fontSize: `${Math.min(activeTemplate.rollNumberFontSizePt, 13)}pt`, lineHeight: 1.1 }}
                   >
                     {alloc.rollNo}
                   </div>
-                  <div className="font-bold text-slate-900 text-xs">{alloc.studentName}</div>
-                  <div className="text-[10px] text-slate-600">
+                  <div className="font-bold text-slate-900 text-[11px] leading-snug">{alloc.studentName}</div>
+                  <div className="text-[9px] text-slate-600 leading-tight">
                     {alloc.className} ({alloc.sectionId}) • {alloc.stream} • Adm: {alloc.admissionNo}
                   </div>
                 </div>
 
                 {/* Highlighted Physical Location Badge */}
-                <div className="bg-slate-900 text-white rounded-xl p-2 text-center space-y-0.5">
-                  <div className="text-[9px] uppercase text-slate-300 font-bold">{alloc.roomNumber}</div>
-                  <div className="text-sm font-black text-amber-300 font-mono">
+                <div className="bg-slate-900 text-white rounded-lg px-2 py-1.5 flex items-center justify-between gap-1">
+                  <div>
+                    <div className="text-[8px] uppercase text-slate-300 font-bold">{alloc.roomNumber}</div>
+                    <div className="text-[8px] text-slate-300">{alloc.examDate} ({alloc.session})</div>
+                  </div>
+                  <div className="text-xs font-black text-amber-300 font-mono">
                     {alloc.tableDisplayNumber} • {alloc.seatLabel}
                   </div>
-                  <div className="text-[9px] text-slate-300">{alloc.examDate} ({alloc.session})</div>
                 </div>
               </div>
 
               {activeTemplate.showInstructions && (
-                <div className="text-[9px] text-slate-500 border-t border-slate-100 pt-1 flex justify-between">
-                  <span>{activeTemplate.footerText}</span>
-                  <span className="font-mono">Room: {alloc.roomName}</span>
+                <div className="text-[8px] text-slate-500 border-t border-slate-100 pt-1 flex justify-between gap-1">
+                  <span className="truncate">{activeTemplate.footerText}</span>
+                  <span className="font-mono shrink-0">{alloc.roomNumber}</span>
                 </div>
               )}
             </div>
@@ -364,95 +397,6 @@ export function SeatingSlipsReportsSettingsPanel({ subView, onToast }: Props) {
             ))}
           </div>
         </div>
-      </div>
-    );
-  }
-
-  // ==========================================
-  // 2. TABLE-WISE LABEL SHEET (DESK PASTING GUIDE)
-  // ==========================================
-  if (subView === 'TABLE_LABELS') {
-    const roomsInPlan = (activePlan?.selectedRoomIds || []).map(
-      (rid) => activePlan?.roomLayoutSnapshots[rid] || store.rooms.find((r) => r.id === rid)
-    );
-
-    return (
-      <div className="space-y-5">
-        <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <div>
-            <div className="text-sm font-black text-slate-900 flex items-center gap-2">
-              <Tag className="w-4 h-4 text-indigo-600" /> Table-Wise Desk Pasting Sheet ({activePlan?.title})
-            </div>
-            <div className="text-xs text-slate-500">
-              Exact physical Room → Table → Seat roll sequence for staff desk-stickering before examination entry.
-            </div>
-          </div>
-          <button
-            onClick={() => {
-              if (activePlan) {
-                store.recordPrintJob({
-                  seatingPlanId: activePlan.id,
-                  templateId: 'table-wise-sheet',
-                  printOrder: 'TABLE_WISE',
-                  scope: 'Table-Wise Desk Pasting Master Sheet',
-                  slipsCount: planAllocs.length,
-                  isReprint: false,
-                  printedBy: 'Examination Cell',
-                });
-              }
-              window.print();
-            }}
-            className="px-4 py-2 bg-indigo-600 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" /> Print Table Sheet
-          </button>
-        </div>
-
-        {roomsInPlan.map((rm) => {
-          if (!rm) return null;
-          const roomAllocs = planAllocs
-            .filter((a) => a.roomId === (rm as { roomId?: string }).roomId || a.roomId === (rm as { id?: string }).id)
-            .sort((a, b) => a.physicalSortKey.localeCompare(b.physicalSortKey));
-
-          return (
-            <div key={rm.roomNumber} className="bg-white border-2 border-slate-300 rounded-2xl p-5 space-y-4 break-after-page">
-              <div className="flex justify-between items-center border-b border-slate-200 pb-2">
-                <div>
-                  <h3 className="text-base font-black text-slate-900">{rm.roomNumber} — {rm.roomName}</h3>
-                  <div className="text-xs text-slate-500">{rm.building} (Floor {rm.floor}) • {rm.tables.length} Tables • {roomAllocs.length} Allocated Candidates</div>
-                </div>
-                <span className="font-mono text-xs font-bold px-2.5 py-1 bg-slate-100 rounded-lg">Snapshot v{rm.layoutVersion}</span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {rm.tables.map((t) => {
-                  const tableAllocs = roomAllocs.filter((a) => a.tableId === t.id).sort((a, b) => a.seatNumber - b.seatNumber);
-                  return (
-                    <div key={t.id} className="border border-slate-200 rounded-xl p-3 bg-slate-50 space-y-1.5">
-                      <div className="font-mono font-black text-indigo-800 text-xs border-b border-slate-200 pb-1 flex justify-between">
-                        <span>Table {t.displayNumber}</span>
-                        <span>{t.seatCount} Seat{t.seatCount > 1 ? 's' : ''}</span>
-                      </div>
-                      {t.seats.map((seat) => {
-                        const a = tableAllocs.find((x) => x.seatId === seat.id);
-                        return (
-                          <div key={seat.id} className="flex items-center justify-between text-xs bg-white px-2.5 py-1.5 rounded-lg border border-slate-200">
-                            <span className="font-mono font-bold text-slate-500">{seat.seatLabel}</span>
-                            {a ? (
-                              <span className="font-bold text-slate-900">{a.rollNo} — {a.studentName}</span>
-                            ) : (
-                              <span className="text-[11px] text-slate-400">{seat.status}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
       </div>
     );
   }

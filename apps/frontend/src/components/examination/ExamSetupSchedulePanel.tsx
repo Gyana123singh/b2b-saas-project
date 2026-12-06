@@ -4,7 +4,9 @@ import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -28,6 +30,7 @@ import {
 import { useExaminationStore } from '../../store/examination-store';
 import { mapCampusStudentToCandidate } from '../../store/examination-seed';
 import { useWebCampusStore } from '../../store/campus-store';
+import { useTimetableStore } from '../../store/timetable-store';
 import { SEED_CLASSES, SEED_SUBJECTS, SEED_TEACHERS } from '../../store/timetable-seed';
 
 const CATEGORIES: ExaminationCategory[] = [
@@ -48,11 +51,19 @@ const COMPONENT_KEYS = ['THEORY', 'WRITTEN', 'PRACTICAL', 'INTERNAL', 'ASSIGNMEN
 interface Props {
   subView: 'TYPES' | 'CREATE' | 'TIMETABLE';
   onToast: (msg: string, isErr?: boolean) => void;
+  canManageTimetable?: boolean;
 }
 
-export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
+export function ExamSetupSchedulePanel({
+  subView,
+  onToast,
+  canManageTimetable = true,
+}: Props) {
   const store = useExaminationStore();
   const campusStudents = useWebCampusStore((s) => s.students);
+  const ttSubjects = useTimetableStore((s) => s.subjects);
+  const ttTeachers = useTimetableStore((s) => s.teachers);
+  const addTimetableSubject = useTimetableStore((s) => s.addSubject);
 
   const activeExam = useMemo(
     () => store.examinations.find((e) => e.id === store.activeExamId) || store.examinations[0],
@@ -117,9 +128,40 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
   const [wSchemeId, setWSchemeId] = useState(store.gradingSchemes[0]?.id || 'gs-college-10pt');
 
   // Eligible campus candidates derived from existing campus store (never duplicates records)
+  const candidatePool = useMemo(
+    () => campusStudents.map(mapCampusStudentToCandidate),
+    [campusStudents]
+  );
+
+  const availableStreams = useMemo(
+    () => Array.from(new Set(candidatePool.map((c) => c.stream))).sort(),
+    [candidatePool]
+  );
+
+  const availableClasses = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of candidatePool) {
+      if (wStreams.length === 0 || wStreams.includes(c.stream)) {
+        if (!map.has(c.classId)) map.set(c.classId, c.className);
+      }
+    }
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [candidatePool, wStreams]);
+
+  const availableSections = useMemo(() => {
+    const secs = new Set<string>();
+    for (const c of candidatePool) {
+      const streamOk = wStreams.length === 0 || wStreams.includes(c.stream);
+      const classOk = wClassIds.length === 0 || wClassIds.includes(c.classId);
+      if (streamOk && classOk) secs.add(c.sectionId);
+    }
+    return [...Array.from(secs).sort(), 'ALL'];
+  }, [candidatePool, wStreams, wClassIds]);
+
+  const [openScopeDropdown, setOpenScopeDropdown] = useState<'STREAM' | 'CLASS' | 'SECTION' | null>(null);
+
   const matchingCandidates = useMemo(() => {
-    return campusStudents
-      .map(mapCampusStudentToCandidate)
+    return candidatePool
       .filter(
         (c) =>
           wStreams.includes(c.stream) &&
@@ -127,14 +169,61 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
           (wSections.includes('ALL') || wSections.includes(c.sectionId))
       )
       .slice(0, 60);
-  }, [campusStudents, wStreams, wClassIds, wSections]);
+  }, [candidatePool, wStreams, wClassIds, wSections]);
 
   const finalEligibleIds = useMemo(
     () => matchingCandidates.filter((c) => !wExcludedStudentIds.includes(c.id)).map((c) => c.id),
     [matchingCandidates, wExcludedStudentIds]
   );
 
-  // ---------- TIMETABLE ADD/EDIT STATE ----------
+  // ---------- TIMETABLE ADD/EDIT & CASCADING FILTER STATE ----------
+  const [ttYearFilter, setTtYearFilter] = useState<string>('ALL');
+  const [ttTypeFilter, setTtTypeFilter] = useState<string>('ALL');
+  const [ttStreamFilter, setTtStreamFilter] = useState<string>('ALL');
+  const [ttClassFilter, setTtClassFilter] = useState<string>('ALL');
+
+  const ttYearOptions = useMemo(
+    () => Array.from(new Set(store.examinations.map((e) => e.academicYear).filter(Boolean))).sort().reverse(),
+    [store.examinations]
+  );
+  const ttExamsAfterYear = useMemo(
+    () => store.examinations.filter((e) => (ttYearFilter === 'ALL' ? true : e.academicYear === ttYearFilter)),
+    [store.examinations, ttYearFilter]
+  );
+  const ttTypeOptions = useMemo(
+    () => Array.from(new Set(ttExamsAfterYear.map((e) => e.examTypeName).filter(Boolean))).sort(),
+    [ttExamsAfterYear]
+  );
+  const ttExamsAfterType = useMemo(
+    () => ttExamsAfterYear.filter((e) => (ttTypeFilter === 'ALL' ? true : e.examTypeName === ttTypeFilter)),
+    [ttExamsAfterYear, ttTypeFilter]
+  );
+  const ttStreamOptions = useMemo(
+    () => Array.from(new Set(ttExamsAfterType.flatMap((e) => e.applicableStreams || []))).sort(),
+    [ttExamsAfterType]
+  );
+  const ttExamsAfterStream = useMemo(
+    () =>
+      ttExamsAfterType.filter((e) =>
+        ttStreamFilter === 'ALL' ? true : (e.applicableStreams || []).includes(ttStreamFilter)
+      ),
+    [ttExamsAfterType, ttStreamFilter]
+  );
+  const ttClassOptions = useMemo(() => {
+    const ids = Array.from(new Set(ttExamsAfterStream.flatMap((e) => e.applicableClassIds || [])));
+    return ids.map((id) => ({
+      id,
+      name: SEED_CLASSES.find((c) => c.id === id)?.name || id,
+    }));
+  }, [ttExamsAfterStream]);
+  const ttMatchingExams = useMemo(
+    () =>
+      ttExamsAfterStream.filter((e) =>
+        ttClassFilter === 'ALL' ? true : (e.applicableClassIds || []).includes(ttClassFilter)
+      ),
+    [ttExamsAfterStream, ttClassFilter]
+  );
+
   const [newPaperSubId, setNewPaperSubId] = useState(SEED_SUBJECTS[0].id);
   const [newPaperDate, setNewPaperDate] = useState('2026-10-22');
   const [newPaperStart, setNewPaperStart] = useState('09:00');
@@ -187,34 +276,61 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
     onToast(`Examination Type "${cfg.name}" created.`);
   };
 
+  const [showAddSubjectForm, setShowAddSubjectForm] = useState(false);
+  const [newSubName, setNewSubName] = useState('');
+  const [newSubCode, setNewSubCode] = useState('');
+  const [newSubOptional, setNewSubOptional] = useState(false);
+
+  const buildWizardSubject = (
+    sub: { id: string; name: string; code: string },
+    idx: number,
+    typeCfg: IExaminationTypeConfig,
+    primaryClass: string,
+    primaryStream: string
+  ): IExamSubjectConfig => {
+    const teachersPool = ttTeachers.length > 0 ? ttTeachers : SEED_TEACHERS;
+    const teacher = teachersPool[idx % teachersPool.length];
+    return {
+      id: `exsub-wiz-${sub.id}-${Date.now()}-${idx}`,
+      subjectId: sub.id,
+      subjectName: sub.name,
+      subjectCode: sub.code,
+      classId: primaryClass,
+      sectionId: wSections[0] || 'A',
+      stream: primaryStream,
+      isOptional: sub.id === 'sub-bio',
+      maxMarks: typeCfg.defaultMaxMarks,
+      passingMarks: typeCfg.defaultPassingMarks,
+      components: structuredClone(typeCfg.defaultComponents),
+      examDate: wStartDate,
+      startTime: `${String(9 + (idx % 2) * 3).padStart(2, '0')}:00`,
+      endTime: `${String(12 + (idx % 2) * 3).padStart(2, '0')}:00`,
+      durationMin: 180,
+      teacherId: teacher.id,
+      teacherName: teacher.name,
+      roomId: store.rooms[0]?.id || 'exrm-1',
+      roomName: store.rooms[0]?.roomNumber || 'H-101',
+    };
+  };
+
   const syncWizardSubjectsToClass = (streams: string[], classIds: string[], typeId: string) => {
     const typeCfg = store.examTypes.find((t) => t.id === typeId) || store.examTypes[0];
     const primaryClass = classIds[0] || 'cls-xi-sci';
-    const filtered = SEED_SUBJECTS.filter(
+    const primaryStream = streams[0] || 'SCIENCE';
+    const subjectCatalog = ttSubjects.length > 0 ? ttSubjects : SEED_SUBJECTS;
+    const exactFiltered = subjectCatalog.filter(
       (s) => s.streams.some((st) => streams.includes(st)) && s.eligibleClasses.some((cl) => classIds.includes(cl))
     );
+    const filtered =
+      exactFiltered.length > 0
+        ? exactFiltered
+        : subjectCatalog.filter((s) => s.streams.some((st) => streams.includes(st))).length > 0
+          ? subjectCatalog.filter((s) => s.streams.some((st) => streams.includes(st)))
+          : subjectCatalog.slice(0, 4);
     setWSubjects(
-      filtered.map((sub, idx) => ({
-        id: `exsub-wiz-${sub.id}-${Date.now()}`,
-        subjectId: sub.id,
-        subjectName: sub.name,
-        subjectCode: sub.code,
-        classId: primaryClass,
-        sectionId: wSections[0] || 'A',
-        stream: streams[0] || 'SCIENCE',
-        isOptional: sub.id === 'sub-bio',
-        maxMarks: typeCfg.defaultMaxMarks,
-        passingMarks: typeCfg.defaultPassingMarks,
-        components: structuredClone(typeCfg.defaultComponents),
-        examDate: wStartDate,
-        startTime: `${String(9 + (idx % 2) * 3).padStart(2, '0')}:00`,
-        endTime: `${String(12 + (idx % 2) * 3).padStart(2, '0')}:00`,
-        durationMin: 180,
-        teacherId: SEED_TEACHERS[idx % SEED_TEACHERS.length].id,
-        teacherName: SEED_TEACHERS[idx % SEED_TEACHERS.length].name,
-        roomId: store.rooms[0]?.id || 'exrm-1',
-        roomName: store.rooms[0]?.roomNumber || 'H-101',
-      }))
+      filtered.map((sub, idx) =>
+        buildWizardSubject(sub, idx, typeCfg, primaryClass, primaryStream)
+      )
     );
   };
 
@@ -516,77 +632,159 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
           {wizStep === 2 && (
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                  <div className="text-xs font-bold text-slate-600 mb-2">Select Streams</div>
-                  <div className="flex flex-wrap gap-2">
-                    {['SCIENCE', 'COMMERCE', 'ARTS'].map((st) => {
-                      const on = wStreams.includes(st);
-                      return (
-                        <button
-                          key={st}
-                          onClick={() => {
-                            const next = on ? wStreams.filter((x) => x !== st) : [...wStreams, st];
-                            if (next.length > 0) {
-                              setWStreams(next);
-                              syncWizardSubjectsToClass(next, wClassIds, wTypeId);
-                            }
-                          }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                            on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      );
-                    })}
-                  </div>
+                {/* Dynamic Streams Dropdown */}
+                <div className="relative">
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                    Select Streams ({availableStreams.length} from Student SIS)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenScopeDropdown((prev) => (prev === 'STREAM' ? null : 'STREAM'))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-left text-xs font-bold text-slate-800 flex items-center justify-between hover:border-indigo-400 transition"
+                  >
+                    <span className="truncate">
+                      {wStreams.length > 0 ? wStreams.join(', ') : 'Select stream(s)...'}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
+                  {openScopeDropdown === 'STREAM' && (
+                    <div className="absolute z-30 mt-1.5 w-full bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+                      {availableStreams.map((st) => {
+                        const on = wStreams.includes(st);
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => {
+                              const next = on ? wStreams.filter((x) => x !== st) : [...wStreams, st];
+                              if (next.length > 0) {
+                                setWStreams(next);
+                                const nextAllowedClassIds = Array.from(
+                                  new Set(
+                                    candidatePool
+                                      .filter((c) => next.includes(c.stream))
+                                      .map((c) => c.classId)
+                                  )
+                                );
+                                const nextClassIds = wClassIds.filter((id) =>
+                                  nextAllowedClassIds.includes(id)
+                                );
+                                const resolvedClassIds =
+                                  nextClassIds.length > 0
+                                    ? nextClassIds
+                                    : nextAllowedClassIds.slice(0, 1);
+                                setWClassIds(resolvedClassIds);
+                                syncWizardSubjectsToClass(next, resolvedClassIds, wTypeId);
+                              }
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition ${
+                              on ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span>{st}</span>
+                            {on && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <div className="text-xs font-bold text-slate-600 mb-2">Select Classes</div>
-                  <div className="flex flex-wrap gap-2">
-                    {SEED_CLASSES.map((cl) => {
-                      const on = wClassIds.includes(cl.id);
-                      return (
-                        <button
-                          key={cl.id}
-                          onClick={() => {
-                            const next = on ? wClassIds.filter((x) => x !== cl.id) : [...wClassIds, cl.id];
-                            if (next.length > 0) {
-                              setWClassIds(next);
-                              syncWizardSubjectsToClass(wStreams, next, wTypeId);
-                            }
-                          }}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-bold border ${
-                            on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'
-                          }`}
-                        >
-                          {cl.name}
-                        </button>
-                      );
-                    })}
-                  </div>
+
+                {/* Dynamic Classes Dropdown */}
+                <div className="relative">
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                    Select Classes ({availableClasses.length} from Student SIS)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenScopeDropdown((prev) => (prev === 'CLASS' ? null : 'CLASS'))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-left text-xs font-bold text-slate-800 flex items-center justify-between hover:border-indigo-400 transition"
+                  >
+                    <span className="truncate">
+                      {wClassIds.length > 0
+                        ? wClassIds
+                            .map((id) => availableClasses.find((c) => c.id === id)?.name || id)
+                            .join(', ')
+                        : 'Select class(es)...'}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
+                  {openScopeDropdown === 'CLASS' && (
+                    <div className="absolute z-30 mt-1.5 w-full bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+                      {availableClasses.map((cl) => {
+                        const on = wClassIds.includes(cl.id);
+                        return (
+                          <button
+                            key={cl.id}
+                            type="button"
+                            onClick={() => {
+                              const next = on
+                                ? wClassIds.filter((x) => x !== cl.id)
+                                : [...wClassIds, cl.id];
+                              if (next.length > 0) {
+                                setWClassIds(next);
+                                syncWizardSubjectsToClass(wStreams, next, wTypeId);
+                              }
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition ${
+                              on ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span>{cl.name}</span>
+                            {on && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                <div>
-                  <div className="text-xs font-bold text-slate-600 mb-2">Sections</div>
-                  <div className="flex gap-2">
-                    {['A', 'B', 'C', 'ALL'].map((sec) => {
-                      const on = wSections.includes(sec);
-                      return (
-                        <button
-                          key={sec}
-                          onClick={() => {
-                            const next = on ? wSections.filter((x) => x !== sec) : [...wSections, sec];
-                            if (next.length > 0) setWSections(next);
-                          }}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
-                            on ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-white text-slate-600 border-slate-200'
-                          }`}
-                        >
-                          {sec}
-                        </button>
-                      );
-                    })}
-                  </div>
+
+                {/* Dynamic Sections Dropdown */}
+                <div className="relative">
+                  <label className="block text-xs font-bold text-slate-600 mb-1.5">
+                    Sections ({Math.max(0, availableSections.length - 1)} from Student SIS)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOpenScopeDropdown((prev) => (prev === 'SECTION' ? null : 'SECTION'))
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-left text-xs font-bold text-slate-800 flex items-center justify-between hover:border-indigo-400 transition"
+                  >
+                    <span className="truncate">
+                      {wSections.length > 0 ? wSections.join(', ') : 'Select section(s)...'}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                  </button>
+                  {openScopeDropdown === 'SECTION' && (
+                    <div className="absolute z-30 mt-1.5 w-full bg-white rounded-xl border border-slate-200 shadow-xl p-1.5 space-y-0.5 max-h-56 overflow-y-auto">
+                      {availableSections.map((sec) => {
+                        const on = wSections.includes(sec);
+                        return (
+                          <button
+                            key={sec}
+                            type="button"
+                            onClick={() => {
+                              const next = on
+                                ? wSections.filter((x) => x !== sec)
+                                : [...wSections, sec];
+                              if (next.length > 0) setWSections(next);
+                            }}
+                            className={`w-full px-2.5 py-2 rounded-lg text-xs font-semibold flex items-center justify-between transition ${
+                              on ? 'bg-indigo-50 text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <span>{sec === 'ALL' ? 'ALL Sections' : `Section ${sec}`}</span>
+                            {on && <Check className="w-3.5 h-3.5 text-indigo-600" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -628,12 +826,61 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
 
           {wizStep === 3 && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="text-sm font-bold text-slate-900">
-                  Stream & Class-Filtered Subjects ({wSubjects.length})
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-bold text-slate-900">
+                    Stream & Class-Filtered Subjects ({wSubjects.length})
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Active Scope: {wStreams.join(', ')} •{' '}
+                    {wClassIds
+                      .map((id) => availableClasses.find((c) => c.id === id)?.name || id)
+                      .join(', ')}
+                  </div>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const picked = (ttSubjects.length > 0 ? ttSubjects : SEED_SUBJECTS).find(
+                        (s) => s.id === e.target.value
+                      );
+                      if (!picked) return;
+                      if (wSubjects.some((w) => w.subjectId === picked.id)) return;
+                      const typeCfg =
+                        store.examTypes.find((t) => t.id === wTypeId) || store.examTypes[0];
+                      setWSubjects((prev) => [
+                        ...prev,
+                        buildWizardSubject(
+                          picked,
+                          prev.length,
+                          typeCfg,
+                          wClassIds[0] || 'cls-xi-sci',
+                          wStreams[0] || 'SCIENCE'
+                        ),
+                      ]);
+                    }}
+                    className="px-3 py-1.5 text-xs font-bold bg-white border border-slate-200 rounded-xl text-slate-700"
+                  >
+                    <option value="">+ Add from Subject Catalog...</option>
+                    {(ttSubjects.length > 0 ? ttSubjects : SEED_SUBJECTS)
+                      .filter((s) => !wSubjects.some((w) => w.subjectId === s.id))
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name} ({s.code}) — {s.streams.join('/')}
+                        </option>
+                      ))}
+                  </select>
                   <button
+                    type="button"
+                    onClick={() => setShowAddSubjectForm((prev) => !prev)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New Custom Subject</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => syncWizardSubjectsToClass(wStreams, wClassIds, wTypeId)}
                     className="px-3 py-1.5 text-xs font-bold bg-slate-100 hover:bg-slate-200 rounded-xl"
                   >
@@ -641,6 +888,80 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
                   </button>
                 </div>
               </div>
+
+              {showAddSubjectForm && (
+                <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Subject Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={newSubName}
+                      onChange={(e) => setNewSubName(e.target.value)}
+                      placeholder="e.g. Applied Robotics"
+                      className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Subject Code *
+                    </label>
+                    <input
+                      type="text"
+                      value={newSubCode}
+                      onChange={(e) => setNewSubCode(e.target.value.toUpperCase())}
+                      placeholder="e.g. ROB"
+                      className="w-full px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 font-semibold">
+                      <input
+                        type="checkbox"
+                        checked={newSubOptional}
+                        onChange={(e) => setNewSubOptional(e.target.checked)}
+                      />
+                      Optional
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!newSubName.trim() || !newSubCode.trim()) return;
+                        const created = addTimetableSubject({
+                          name: newSubName.trim(),
+                          code: newSubCode.trim(),
+                          department: wStreams[0] || 'General',
+                          streams: wStreams as any,
+                          eligibleClasses: wClassIds,
+                        });
+                        const typeCfg =
+                          store.examTypes.find((t) => t.id === wTypeId) || store.examTypes[0];
+                        setWSubjects((prev) => [
+                          ...prev,
+                          {
+                            ...buildWizardSubject(
+                              created,
+                              prev.length,
+                              typeCfg,
+                              wClassIds[0] || 'cls-xi-sci',
+                              wStreams[0] || 'SCIENCE'
+                            ),
+                            isOptional: newSubOptional,
+                          },
+                        ]);
+                        setNewSubName('');
+                        setNewSubCode('');
+                        setNewSubOptional(false);
+                        setShowAddSubjectForm(false);
+                      }}
+                      className="ml-auto px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold"
+                    >
+                      Add Subject
+                    </button>
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-3">
                 {wSubjects.map((sub, idx) => (
@@ -861,10 +1182,134 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
     return <div className="p-6 text-sm text-slate-500">Create an examination first to build its timetable.</div>;
   }
 
+  const displayedTimetableExam =
+    ttMatchingExams.find((e) => e.id === activeExam.id) || ttMatchingExams[0] || activeExam;
   const blockingCount = timetableConflicts.filter((c) => c.severity === 'ERROR').length;
 
   return (
     <div className="space-y-5">
+      {/* Cascading Filter & Examination Selector for Timetable */}
+      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+            1. Academic Year
+          </label>
+          <select
+            value={ttYearFilter}
+            onChange={(e) => {
+              const yr = e.target.value;
+              setTtYearFilter(yr);
+              setTtTypeFilter('ALL');
+              setTtStreamFilter('ALL');
+              setTtClassFilter('ALL');
+              const first = store.examinations.find((ex) => (yr === 'ALL' ? true : ex.academicYear === yr));
+              if (first) store.setActiveExamId(first.id);
+            }}
+            className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+          >
+            <option value="ALL">All Years ({ttYearOptions.length})</option>
+            {ttYearOptions.map((yr) => (
+              <option key={yr} value={yr}>
+                {yr}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+            2. Exam Type
+          </label>
+          <select
+            value={ttTypeFilter}
+            onChange={(e) => {
+              const tp = e.target.value;
+              setTtTypeFilter(tp);
+              setTtStreamFilter('ALL');
+              setTtClassFilter('ALL');
+              const first = ttExamsAfterYear.find((ex) => (tp === 'ALL' ? true : ex.examTypeName === tp));
+              if (first) store.setActiveExamId(first.id);
+            }}
+            className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+          >
+            <option value="ALL">All Exam Types ({ttTypeOptions.length})</option>
+            {ttTypeOptions.map((tp) => (
+              <option key={tp} value={tp}>
+                {tp}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+            3. Stream
+          </label>
+          <select
+            value={ttStreamFilter}
+            onChange={(e) => {
+              const st = e.target.value;
+              setTtStreamFilter(st);
+              setTtClassFilter('ALL');
+              const first = ttExamsAfterType.find((ex) =>
+                st === 'ALL' ? true : (ex.applicableStreams || []).includes(st)
+              );
+              if (first) store.setActiveExamId(first.id);
+            }}
+            className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+          >
+            <option value="ALL">All Streams ({ttStreamOptions.length})</option>
+            {ttStreamOptions.map((st) => (
+              <option key={st} value={st}>
+                {st}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+            4. Class
+          </label>
+          <select
+            value={ttClassFilter}
+            onChange={(e) => {
+              const cl = e.target.value;
+              setTtClassFilter(cl);
+              const first = ttExamsAfterStream.find((ex) =>
+                cl === 'ALL' ? true : (ex.applicableClassIds || []).includes(cl)
+              );
+              if (first) store.setActiveExamId(first.id);
+            }}
+            className="w-full px-3 py-2 text-xs font-bold bg-white border border-slate-200 rounded-xl"
+          >
+            <option value="ALL">All Classes ({ttClassOptions.length})</option>
+            {ttClassOptions.map((cl) => (
+              <option key={cl.id} value={cl.id}>
+                {cl.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold uppercase text-indigo-600 mb-1">
+            5. Select Examination ({ttMatchingExams.length})
+          </label>
+          <select
+            value={displayedTimetableExam.id}
+            onChange={(e) => store.setActiveExamId(e.target.value)}
+            className="w-full px-3 py-2 text-xs font-bold bg-indigo-50 text-indigo-900 border border-indigo-200 rounded-xl"
+          >
+            {ttMatchingExams.map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name} ({ex.code}) — {ex.subjects.length} Papers
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
         <div>
           <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -886,16 +1331,22 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
               <CheckCircle2 className="w-4 h-4" /> 0 Schedule Conflicts
             </span>
           )}
-          <button
-            onClick={() => {
-              const res = store.publishExamTimetable(activeExam.id);
-              if (!res.ok) onToast(res.error || 'Cannot publish timetable with unresolved conflicts.', true);
-              else onToast(`Exam Timetable published! Students, parents, and faculty can now view their schedules.`);
-            }}
-            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
-          >
-            <Send className="w-3.5 h-3.5" /> Publish Exam Timetable
-          </button>
+          {canManageTimetable ? (
+            <button
+              onClick={() => {
+                const res = store.publishExamTimetable(activeExam.id);
+                if (!res.ok) onToast(res.error || 'Cannot publish timetable with unresolved conflicts.', true);
+                else onToast(`Exam Timetable published! Students, parents, and faculty can now view their schedules.`);
+              }}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+            >
+              <Send className="w-3.5 h-3.5" /> Publish Exam Timetable
+            </button>
+          ) : (
+            <span className="px-3 py-1.5 bg-slate-200/80 text-slate-700 rounded-xl text-xs font-bold">
+              View-Only Schedule
+            </span>
+          )}
         </div>
       </div>
 
@@ -920,7 +1371,7 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
               <th className="px-4 py-3">Exam Hall / Room</th>
               <th className="px-4 py-3">Evaluator / Teacher</th>
               <th className="px-4 py-3">Max / Pass</th>
-              <th className="px-4 py-3 text-right">Remove</th>
+              {canManageTimetable && <th className="px-4 py-3 text-right">Remove</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -930,66 +1381,88 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
                   {sub.subjectName} <span className="text-[11px] font-mono text-slate-400">({sub.subjectCode})</span>
                 </td>
                 <td className="px-4 py-2.5">
-                  <input
-                    type="date"
-                    value={sub.examDate}
-                    onChange={(e) => handleUpdateSubjectField(sub.id, { examDate: e.target.value })}
-                    className="px-2 py-1 text-xs border border-slate-200 rounded-lg"
-                  />
+                  {canManageTimetable ? (
+                    <input
+                      type="date"
+                      value={sub.examDate}
+                      onChange={(e) => handleUpdateSubjectField(sub.id, { examDate: e.target.value })}
+                      className="px-2 py-1 text-xs border border-slate-200 rounded-lg"
+                    />
+                  ) : (
+                    <span className="text-xs font-semibold text-slate-700">{sub.examDate}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5">
-                  <input
-                    type="time"
-                    value={sub.startTime}
-                    onChange={(e) => handleUpdateSubjectField(sub.id, { startTime: e.target.value })}
-                    className="px-2 py-1 text-xs border border-slate-200 rounded-lg"
-                  />
+                  {canManageTimetable ? (
+                    <input
+                      type="time"
+                      value={sub.startTime}
+                      onChange={(e) => handleUpdateSubjectField(sub.id, { startTime: e.target.value })}
+                      className="px-2 py-1 text-xs border border-slate-200 rounded-lg"
+                    />
+                  ) : (
+                    <span className="text-xs font-mono text-slate-700">{sub.startTime}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5">
-                  <input
-                    type="time"
-                    value={sub.endTime}
-                    onChange={(e) => handleUpdateSubjectField(sub.id, { endTime: e.target.value })}
-                    className="px-2 py-1 text-xs border border-slate-200 rounded-lg"
-                  />
+                  {canManageTimetable ? (
+                    <input
+                      type="time"
+                      value={sub.endTime}
+                      onChange={(e) => handleUpdateSubjectField(sub.id, { endTime: e.target.value })}
+                      className="px-2 py-1 text-xs border border-slate-200 rounded-lg"
+                    />
+                  ) : (
+                    <span className="text-xs font-mono text-slate-700">{sub.endTime}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5">
-                  <select
-                    value={sub.roomId || ''}
-                    onChange={(e) => {
-                      const rm = store.rooms.find((r) => r.id === e.target.value);
-                      handleUpdateSubjectField(sub.id, { roomId: rm?.id, roomName: rm?.roomNumber });
-                    }}
-                    className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {store.rooms.map((r) => (
-                      <option key={r.id} value={r.id}>{r.roomNumber} ({r.totalCapacity} seats)</option>
-                    ))}
-                  </select>
+                  {canManageTimetable ? (
+                    <select
+                      value={sub.roomId || ''}
+                      onChange={(e) => {
+                        const rm = store.rooms.find((r) => r.id === e.target.value);
+                        handleUpdateSubjectField(sub.id, { roomId: rm?.id, roomName: rm?.roomNumber });
+                      }}
+                      className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white"
+                    >
+                      {store.rooms.map((r) => (
+                        <option key={r.id} value={r.id}>{r.roomNumber} ({r.totalCapacity} seats)</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-xs font-bold text-indigo-700">{sub.roomName || 'TBA'}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5">
-                  <select
-                    value={sub.teacherId || ''}
-                    onChange={(e) => {
-                      const tch = SEED_TEACHERS.find((t) => t.id === e.target.value);
-                      handleUpdateSubjectField(sub.id, { teacherId: tch?.id, teacherName: tch?.name });
-                    }}
-                    className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    {SEED_TEACHERS.map((t) => (
-                      <option key={t.id} value={t.id}>{t.name}</option>
-                    ))}
-                  </select>
+                  {canManageTimetable ? (
+                    <select
+                      value={sub.teacherId || ''}
+                      onChange={(e) => {
+                        const tch = SEED_TEACHERS.find((t) => t.id === e.target.value);
+                        handleUpdateSubjectField(sub.id, { teacherId: tch?.id, teacherName: tch?.name });
+                      }}
+                      className="px-2 py-1 text-xs border border-slate-200 rounded-lg bg-white"
+                    >
+                      {SEED_TEACHERS.map((t) => (
+                        <option key={t.id} value={t.id}>{t.name}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <span className="text-xs text-slate-700">{sub.teacherName || 'TBA'}</span>
+                  )}
                 </td>
                 <td className="px-4 py-2.5 text-xs font-bold text-slate-700">{sub.maxMarks} / {sub.passingMarks}</td>
-                <td className="px-4 py-2.5 text-right">
-                  <button
-                    onClick={() => store.updateExamSubjects(activeExam.id, activeExam.subjects.filter((s) => s.id !== sub.id))}
-                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </td>
+                {canManageTimetable && (
+                  <td className="px-4 py-2.5 text-right">
+                    <button
+                      onClick={() => store.updateExamSubjects(activeExam.id, activeExam.subjects.filter((s) => s.id !== sub.id))}
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -997,22 +1470,24 @@ export function ExamSetupSchedulePanel({ subView, onToast }: Props) {
       </div>
 
       {/* Quick Add Subject Paper Row */}
-      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center gap-3">
-        <Clock className="w-4 h-4 text-indigo-600" />
-        <span className="text-xs font-bold text-slate-700">Add Paper:</span>
-        <select value={newPaperSubId} onChange={(e) => setNewPaperSubId(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
-          {SEED_SUBJECTS.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
-        </select>
-        <input type="date" value={newPaperDate} onChange={(e) => setNewPaperDate(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
-        <input type="time" value={newPaperStart} onChange={(e) => setNewPaperStart(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
-        <input type="time" value={newPaperEnd} onChange={(e) => setNewPaperEnd(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
-        <select value={newPaperRoomId} onChange={(e) => setNewPaperRoomId(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
-          {store.rooms.map((r) => <option key={r.id} value={r.id}>{r.roomNumber}</option>)}
-        </select>
-        <button onClick={handleAddTimetablePaper} className="px-3.5 py-1.5 bg-indigo-600 text-white text-xs font-bold rounded-lg">
-          + Add to Date Sheet
-        </button>
-      </div>
+      {canManageTimetable && (
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center gap-3">
+          <Clock className="w-4 h-4 text-indigo-600" />
+          <span className="text-xs font-bold text-slate-700">Add Paper:</span>
+          <select value={newPaperSubId} onChange={(e) => setNewPaperSubId(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
+            {SEED_SUBJECTS.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}
+          </select>
+          <input type="date" value={newPaperDate} onChange={(e) => setNewPaperDate(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
+          <input type="time" value={newPaperStart} onChange={(e) => setNewPaperStart(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
+          <input type="time" value={newPaperEnd} onChange={(e) => setNewPaperEnd(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg" />
+          <select value={newPaperRoomId} onChange={(e) => setNewPaperRoomId(e.target.value)} className="px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg">
+            {store.rooms.map((r) => <option key={r.id} value={r.id}>{r.roomNumber}</option>)}
+          </select>
+          <button onClick={handleAddTimetablePaper} className="px-3.5 py-1.5 bg-indigo-600 text-white text-xs font-bold rounded-lg">
+            + Add to Date Sheet
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1189,7 +1189,7 @@ export function ResidentialCollegeDashboard() {
                             <div className="text-[10px] text-ink-muted">{stu.rollNo}</div>
                           </td>
                           <td className="py-2.5 pr-3">
-                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${STREAM_STYLE_MAP[stu.stream].badge}`}>
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${(STREAM_STYLE_MAP[stu.stream as keyof typeof STREAM_STYLE_MAP] || STREAM_STYLE_MAP.SCIENCE).badge}`}>
                               {stu.stream}
                             </span>
                           </td>

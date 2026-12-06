@@ -22,20 +22,29 @@ import type { WebCampusStudent } from './campus-store';
 import { SEED_CLASSES } from './timetable-seed';
 
 export function mapCampusStudentToCandidate(stu: WebCampusStudent): IExamStudentCandidate {
-  const secMatch = stu.batch.match(/-\s*([A-C])$/i);
-  const sectionId = secMatch ? secMatch[1].toUpperCase() : 'A';
-  let classId = 'cls-xi-sci';
-  let className = 'Class XI Science';
+  const secMatch = stu.batch.match(/-\s*([A-Za-z0-9]+)$/);
+  const derivedSection = (stu.section || (secMatch ? secMatch[1] : 'A')).toUpperCase();
+  const normalizedStream = (stu.stream || 'SCIENCE').trim().toUpperCase();
+  let classId = stu.classId || '';
+  let className = stu.className || '';
 
-  if (stu.stream === 'SCIENCE') {
-    classId = stu.year === '2nd Year' ? 'cls-xii-sci' : 'cls-xi-sci';
-    className = stu.year === '2nd Year' ? 'Class XII Science' : 'Class XI Science';
-  } else if (stu.stream === 'COMMERCE') {
-    classId = stu.year === '2nd Year' ? 'cls-xii-com' : 'cls-xi-com';
-    className = stu.year === '2nd Year' ? 'Class XII Commerce' : 'Class XI Commerce';
-  } else {
-    classId = 'cls-xi-art';
-    className = 'Class XI Arts';
+  if (!classId || !className) {
+    if (normalizedStream === 'SCIENCE') {
+      classId = stu.year === '2nd Year' ? 'cls-xii-sci' : 'cls-xi-sci';
+      className = stu.year === '2nd Year' ? 'Class XII Science' : 'Class XI Science';
+    } else if (normalizedStream === 'COMMERCE') {
+      classId = stu.year === '2nd Year' ? 'cls-xii-com' : 'cls-xi-com';
+      className = stu.year === '2nd Year' ? 'Class XII Commerce' : 'Class XI Commerce';
+    } else if (normalizedStream === 'ARTS') {
+      classId = 'cls-xi-art';
+      className = 'Class XI Arts';
+    } else {
+      const slug = `${stu.year || 'class'}-${normalizedStream}`
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-');
+      classId = classId || `cls-${slug}`;
+      className = className || `${stu.year || 'Class'} ${normalizedStream}`.trim();
+    }
   }
 
   return {
@@ -45,8 +54,8 @@ export function mapCampusStudentToCandidate(stu: WebCampusStudent): IExamStudent
     admissionNo: stu.admissionNo,
     classId,
     className,
-    sectionId: SEED_CLASSES.find((c) => c.id === classId)?.sections.includes(sectionId) ? sectionId : 'A',
-    stream: stu.stream,
+    sectionId: derivedSection,
+    stream: normalizedStream,
     parentId: stu.parentId,
   };
 }
