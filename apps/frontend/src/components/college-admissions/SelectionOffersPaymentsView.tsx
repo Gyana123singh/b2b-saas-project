@@ -25,8 +25,11 @@ export function PaymentsScholarshipsConfirmationView() {
     retryFailedPayment,
     refundPayment,
     confirmFinalAdmission,
+    updateApplicationFeeStructure,
     confirmedStudentAccounts,
   } = useCollegeAdmissionsStore();
+  const financeAccounts = useFinanceStore((s) => s.accounts);
+  const syncCrossModuleData = useFinanceStore((s) => s.syncCrossModuleData);
 
   const [selectedAppId, setSelectedAppId] = useState(applications[0]?.id ?? '');
   const [feeHead, setFeeHead] = useState<IApplicationPayment['feeHead']>('ADMISSION_FEE');
@@ -38,6 +41,17 @@ export function PaymentsScholarshipsConfirmationView() {
   const [confirmFeedback, setConfirmFeedback] = useState<{ ok: boolean; msg: string } | null>(null);
 
   const selectedApp = applications.find((a) => a.id === selectedAppId) ?? applications[0];
+  const [editClassName, setEditClassName] = useState(selectedApp?.className || '1st Year');
+  const [editTotalFeeINR, setEditTotalFeeINR] = useState<string>(
+    String(
+      selectedApp?.manualTotalFeeINR ??
+        (selectedApp?.firstChoiceStream === 'SCIENCE'
+          ? 185000
+          : selectedApp?.firstChoiceStream === 'COMMERCE'
+            ? 145000
+            : 125000)
+    )
+  );
   const selectedSchol = scholarships.find((s) => s.id === scholarshipId);
   const rawAmt = Number(amountINR) || 0;
   const discountINR = selectedSchol
@@ -60,18 +74,107 @@ export function PaymentsScholarshipsConfirmationView() {
       simulateFail,
     });
     if (res.ok) {
+      syncCrossModuleData();
       setPaymentFeedback(
         res.duplicate
           ? `Idempotent guard: Already processed (${res.receiptNo}). No duplicate charge!`
-          : `Payment successful! Issued Receipt ${res.receiptNo}.`,
+          : `Payment successful! Issued Receipt ${res.receiptNo} and synced to Fee Management.`,
       );
     } else {
       setPaymentFeedback(res.error ?? 'Payment failed');
     }
   };
 
+  const selectedAppTotalFee =
+    selectedApp?.manualTotalFeeINR && selectedApp.manualTotalFeeINR > 0
+      ? selectedApp.manualTotalFeeINR
+      : selectedApp?.firstChoiceStream === 'SCIENCE'
+        ? 185000
+        : selectedApp?.firstChoiceStream === 'COMMERCE'
+          ? 145000
+          : 125000;
+  const selectedAppPaid = selectedApp
+    ? payments
+        .filter((p) => p.applicationId === selectedApp.id && p.status === 'SUCCESSFUL')
+        .reduce((acc, p) => acc + (p.paidINR - p.refundedINR), 0)
+    : 0;
+  const linkedFinanceAcc = selectedApp?.confirmedStudentId
+    ? financeAccounts.find((a) => a.studentId === selectedApp.confirmedStudentId)
+    : undefined;
+  const displayTotalFee = linkedFinanceAcc?.totalDemand ?? selectedAppTotalFee;
+  const displayPaid = linkedFinanceAcc?.totalCollected ?? selectedAppPaid;
+  const displayDue = linkedFinanceAcc?.totalOutstanding ?? Math.max(0, displayTotalFee - displayPaid);
+  const displayOverdue = linkedFinanceAcc?.overdueAmount ?? 0;
+
   return (
     <div className="space-y-6 text-xs">
+      {/* STUDENT MANUAL FEE STRUCTURE & LIVE DUE / OVERDUE SUMMARY */}
+      {selectedApp && (
+        <div className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-ink-primary">
+                Student Fee Structure &amp; Balance — {selectedApp.fullName} ({selectedApp.className || '1st Year'} • {selectedApp.firstChoiceStream})
+              </h3>
+              <p className="text-[11px] text-ink-muted">
+                Manual total fees per student (class &amp; stream wise). Payment, Due, and Overdue calculate from this total and reflect directly in Fee Management &amp; Receipts.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={editClassName}
+                onChange={(e) => setEditClassName(e.target.value)}
+                className="px-2.5 py-1.5 rounded-xl border border-line bg-surface-subtle font-bold"
+              >
+                <option value="1st Year">1st Year</option>
+                <option value="2nd Year">2nd Year</option>
+                <option value="Class XI">Class XI</option>
+                <option value="Class XII">Class XII</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                step={500}
+                value={editTotalFeeINR}
+                onChange={(e) => setEditTotalFeeINR(e.target.value)}
+                placeholder="Total Fees (INR)"
+                className="w-36 px-3 py-1.5 rounded-xl border border-teal-300 bg-white font-black text-teal-800"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  updateApplicationFeeStructure(selectedApp.id, editClassName, Number(editTotalFeeINR) || 0);
+                  syncCrossModuleData();
+                  setPaymentFeedback(`Updated total fees for ${selectedApp.fullName} to ${formatINR(Number(editTotalFeeINR) || 0)} and synced to Fee Management.`);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold"
+              >
+                Save &amp; Sync Total Fees
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+              <div className="text-[10px] font-bold uppercase text-slate-500">Total Fees</div>
+              <div className="text-lg font-black text-slate-900 mt-0.5">{formatINR(displayTotalFee)}</div>
+            </div>
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200">
+              <div className="text-[10px] font-bold uppercase text-emerald-700">Paid</div>
+              <div className="text-lg font-black text-emerald-900 mt-0.5">{formatINR(displayPaid)}</div>
+            </div>
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200">
+              <div className="text-[10px] font-bold uppercase text-amber-700">Due Balance</div>
+              <div className="text-lg font-black text-amber-900 mt-0.5">{formatINR(displayDue)}</div>
+            </div>
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200">
+              <div className="text-[10px] font-bold uppercase text-rose-700">Overdue</div>
+              <div className="text-lg font-black text-rose-900 mt-0.5">{formatINR(displayOverdue)}</div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TOP: RECORD PAYMENT + SCHOLARSHIP + RECEIPTS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <form onSubmit={handlePay} className="bg-surface-card border border-line rounded-3xl p-5 shadow-card space-y-3">
@@ -79,7 +182,27 @@ export function PaymentsScholarshipsConfirmationView() {
             <CreditCard className="w-4 h-4 text-teal-700" />
             <span>Admission Fee Payment (INR)</span>
           </h3>
-          <select value={selectedApp?.id} onChange={(e) => setSelectedAppId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle font-bold">
+          <select
+            value={selectedApp?.id}
+            onChange={(e) => {
+              const nextApp = applications.find((a) => a.id === e.target.value);
+              setSelectedAppId(e.target.value);
+              if (nextApp) {
+                setEditClassName(nextApp.className || '1st Year');
+                setEditTotalFeeINR(
+                  String(
+                    nextApp.manualTotalFeeINR ??
+                      (nextApp.firstChoiceStream === 'SCIENCE'
+                        ? 185000
+                        : nextApp.firstChoiceStream === 'COMMERCE'
+                          ? 145000
+                          : 125000)
+                  )
+                );
+              }
+            }}
+            className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle font-bold"
+          >
             {applications.map((a) => <option key={a.id} value={a.id}>{a.applicationNo} — {a.fullName}</option>)}
           </select>
           <select value={feeHead} onChange={(e) => setFeeHead(e.target.value as typeof feeHead)} className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle">

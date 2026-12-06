@@ -6,28 +6,21 @@ import {
   BarChart3,
   ClipboardList,
   CreditCard,
-  FileCheck,
-  GraduationCap,
 } from 'lucide-react';
 import { formatINR } from '@/store/campus-store';
 import { useCollegeAdmissionsStore } from '@/store/college-admissions-store';
 import StudentApplicationWizard from '@/components/college-admissions/StudentApplicationWizard';
-import { ApplicationsListingAndDetails, DocumentVerificationView } from '@/components/college-admissions/ApplicationsVerificationView';
 import { PaymentsScholarshipsConfirmationView } from '@/components/college-admissions/SelectionOffersPaymentsView';
 import { AdmissionAnalyticsReportsView } from '@/components/college-admissions/AnalyticsGovernanceView';
 
 type TabId =
   | 'dashboard'
   | 'apply'
-  | 'applications'
-  | 'verification'
   | 'payments';
 
 const TABS: { id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'Admission Dashboard & Stats', icon: BarChart3 },
   { id: 'apply', label: '8-Step Application Form', icon: ClipboardList },
-  { id: 'applications', label: 'Applications Listing', icon: GraduationCap },
-  { id: 'verification', label: 'Document Verification', icon: FileCheck },
   { id: 'payments', label: 'Payments, Scholarships & Confirm', icon: CreditCard },
 ];
 
@@ -146,10 +139,8 @@ function CollegeAdmissionsSuiteInner() {
       )}
 
       {activeTab === 'apply' && (
-        <StudentApplicationWizard onSubmitted={() => setActiveTab('applications')} />
+        <StudentApplicationWizard onSubmitted={() => setActiveTab('payments')} />
       )}
-      {activeTab === 'applications' && <ApplicationsListingAndDetails />}
-      {activeTab === 'verification' && <DocumentVerificationView />}
       {activeTab === 'payments' && <PaymentsScholarshipsConfirmationView />}
     </div>
   );

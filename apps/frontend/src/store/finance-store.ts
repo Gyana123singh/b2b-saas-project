@@ -475,8 +475,17 @@ export const useFinanceStore = create<FinanceStoreState>()(
         // 1. Sync Confirmed Admission Accounts & Successful Payments (strict idempotency!)
         for (const conf of admState.confirmedStudentAccounts) {
           const existingAcc = nextAccounts.find((a) => a.studentId === conf.studentId || a.admissionNo === conf.admissionNo);
+          const totalFee =
+            conf.manualTotalFeeINR && conf.manualTotalFeeINR > 0
+              ? conf.manualTotalFeeINR
+              : conf.stream === 'SCIENCE'
+                ? 185000
+                : conf.stream === 'COMMERCE'
+                  ? 145000
+                  : 125000;
+          const resolvedClass = conf.className || '1st Year';
+
           if (!existingAcc) {
-            const totalFee = conf.stream === 'SCIENCE' ? 185000 : conf.stream === 'COMMERCE' ? 145000 : 125000;
             nextInvSeq += 1;
             const invNo = `${st.settings.invoicePrefix}-${nextInvSeq}`;
             const newAcc: IStudentFeeAccount = {
@@ -487,7 +496,7 @@ export const useFinanceStore = create<FinanceStoreState>()(
               rollNo: conf.rollNo,
               studentName: conf.name,
               academicYear: st.settings.academicYear,
-              classOrYear: '1st Year',
+              classOrYear: resolvedClass,
               stream: conf.stream,
               section: conf.section,
               parentName: conf.parentLogin,
@@ -558,6 +567,48 @@ export const useFinanceStore = create<FinanceStoreState>()(
               createdAt: nowIso(),
               versionLock: 1,
             });
+          } else if (
+            conf.manualTotalFeeINR &&
+            conf.manualTotalFeeINR > 0 &&
+            (existingAcc.totalDemand !== totalFee || existingAcc.classOrYear !== resolvedClass)
+          ) {
+            const nextOutstanding = Math.max(0, totalFee - existingAcc.totalConcessions - existingAcc.totalCollected);
+            const nextOverdue =
+              existingAcc.nextDueDate && existingAcc.nextDueDate < todayStr() && nextOutstanding > 0
+                ? nextOutstanding
+                : 0;
+            const nextStatus =
+              nextOutstanding === 0
+                ? 'PAID'
+                : nextOverdue > 0
+                  ? 'OVERDUE'
+                  : existingAcc.totalCollected > 0
+                    ? 'PARTIAL'
+                    : 'PENDING';
+            nextAccounts = nextAccounts.map((a) =>
+              a.id === existingAcc.id
+                ? {
+                    ...a,
+                    classOrYear: resolvedClass,
+                    totalDemand: totalFee,
+                    totalBilled: totalFee,
+                    totalOutstanding: nextOutstanding,
+                    overdueAmount: nextOverdue,
+                    status: nextStatus,
+                  }
+                : a
+            );
+            nextInvoices = nextInvoices.map((inv) =>
+              inv.id === `inv-${conf.studentId}`
+                ? {
+                    ...inv,
+                    grossAmount: totalFee,
+                    totalAmount: totalFee,
+                    balanceAmount: Math.max(0, totalFee - inv.paidAmount),
+                    status: Math.max(0, totalFee - inv.paidAmount) === 0 ? 'PAID' : inv.paidAmount > 0 ? 'PARTIAL' : 'ISSUED',
+                  }
+                : inv
+            );
           }
         }
 

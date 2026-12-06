@@ -225,8 +225,6 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
         items: [
           { label: 'Admissions Dashboard & Stats', href: '/college-admissions', icon: UserCheck, badge: 'NEW' },
           { label: '8-Step Application Form', href: '/college-admissions?tab=apply', icon: ClipboardList },
-          { label: 'Applications Listing', href: '/college-admissions?tab=applications', icon: GraduationCap },
-          { label: 'Document Verification', href: '/college-admissions?tab=verification', icon: FileCheck },
           { label: 'Admission Fees & Confirm', href: '/college-admissions?tab=payments', icon: CreditCard },
         ],
       },

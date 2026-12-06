@@ -135,6 +135,9 @@ export default function StudentApplicationWizard({
   const [quota, setQuota] = useState<'MERIT' | 'MANAGEMENT' | 'SPORTS' | 'RESERVED'>('MERIT');
   const [studyMedium, setStudyMedium] = useState<'English' | 'Hindi' | 'Bilingual'>('English');
   const [hostelRequired, setHostelRequired] = useState(true);
+  const [className, setClassName] = useState('1st Year');
+  const [manualTotalFeeINR, setManualTotalFeeINR] = useState<number>(185000);
+  const [feeManuallyEdited, setFeeManuallyEdited] = useState(false);
 
   // Step 6: Residential & Medical
   const [preferredHostel, setPreferredHostel] = useState('Vivekananda Hostel');
@@ -328,6 +331,8 @@ export default function StudentApplicationWizard({
         authorizedPickups,
         communicationPref,
         academicRecords,
+        className,
+        manualTotalFeeINR: Math.max(0, Math.round(Number(manualTotalFeeINR) || 0)),
         firstChoiceStream,
         secondChoiceStream,
         selectedSubjects,
@@ -649,6 +654,9 @@ export default function StudentApplicationWizard({
                   const st = e.target.value as CollegeStream;
                   setFirstChoiceStream(st);
                   setSelectedSubjects(subjects.filter((s) => s.streams.includes(st) && s.isCompulsory).map((s) => s.name));
+                  if (!feeManuallyEdited) {
+                    setManualTotalFeeINR(st === 'SCIENCE' ? 185000 : st === 'COMMERCE' ? 145000 : 125000);
+                  }
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle font-bold"
               >
@@ -715,6 +723,52 @@ export default function StudentApplicationWizard({
               placeholder="Optional Subjects (comma-separated)"
               className="px-3 py-2 rounded-xl border border-line bg-surface-subtle"
             />
+          </div>
+
+          <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-ink-primary">
+                Student Manual Total Fee Structure (Class &amp; Stream Wise)
+              </div>
+              <span className="text-[11px] font-semibold text-teal-700">
+                Reflects directly in Fee Management, Due/Overdue &amp; Receipts
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="text-ink-muted font-semibold">Class / Year</label>
+                <select
+                  value={className}
+                  onChange={(e) => setClassName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-line bg-white font-bold"
+                >
+                  <option value="1st Year">1st Year (+2 XI)</option>
+                  <option value="2nd Year">2nd Year (+2 XII)</option>
+                  <option value="Class XI">Class XI</option>
+                  <option value="Class XII">Class XII</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="text-ink-muted font-semibold">Manual Total Fees (INR) *</label>
+                <input
+                  type="number"
+                  min={0}
+                  step={500}
+                  value={manualTotalFeeINR}
+                  onChange={(e) => {
+                    setFeeManuallyEdited(true);
+                    setManualTotalFeeINR(Math.max(0, Number(e.target.value) || 0));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-teal-300 bg-white font-black text-teal-800"
+                />
+              </div>
+              <div className="p-2.5 rounded-xl bg-white border border-line flex flex-col justify-center">
+                <span className="text-[10px] uppercase font-bold text-ink-muted">Assigned Fee Scope</span>
+                <span className="font-bold text-ink-primary">
+                  {className} • {firstChoiceStream} — ₹{Number(manualTotalFeeINR || 0).toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
           </div>
 
           <label className="flex items-center gap-2 p-3 rounded-xl bg-teal-50 border border-teal-200 font-bold text-teal-900">
@@ -814,7 +868,8 @@ export default function StudentApplicationWizard({
           <div className="p-4 rounded-2xl bg-surface-subtle border border-line grid grid-cols-1 md:grid-cols-2 gap-2">
             <div><strong>Applicant:</strong> {[firstName, middleName, lastName].filter(Boolean).join(' ') || 'Pending'}</div>
             <div><strong>Contact:</strong> {primaryPhone || 'N/A'} • {email || 'N/A'}</div>
-            <div><strong>Stream:</strong> +2 {firstChoiceStream} (2nd: {secondChoiceStream}) • {quota}</div>
+            <div><strong>Stream &amp; Class:</strong> {className} • +2 {firstChoiceStream} (2nd: {secondChoiceStream}) • {quota}</div>
+            <div><strong>Manual Total Fees:</strong> ₹{Number(manualTotalFeeINR || 0).toLocaleString('en-IN')}</div>
             <div><strong>Hostel Preference:</strong> {hostelRequired ? `${preferredHostel} (${roomTypePref}, ${foodPref})` : 'Day Scholar'}</div>
           </div>
           <div className="space-y-2 p-4 rounded-2xl bg-white border border-line">

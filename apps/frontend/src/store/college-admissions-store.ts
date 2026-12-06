@@ -261,6 +261,8 @@ export interface IAdmissionApplication {
   academicRecords: IPrevAcademicRecord[];
 
   // Step 5: Course & Stream Selection
+  className?: string;
+  manualTotalFeeINR?: number;
   firstChoiceStream: CollegeStream;
   secondChoiceStream?: CollegeStream;
   selectedSubjects: string[];
@@ -656,7 +658,10 @@ interface CollegeAdmissionsState {
   applications: IAdmissionApplication[];
   payments: IApplicationPayment[];
   scholarships: IScholarshipRule[];
-  confirmedStudentAccounts: { studentId: string; admissionNo: string; rollNo: string; name: string; stream: CollegeStream; section: string; hostelRoom?: string; studentLogin: string; parentLogin: string; confirmedAt: string }[];
+  confirmedStudentAccounts: { studentId: string; admissionNo: string; rollNo: string; name: string; stream: CollegeStream; className?: string; manualTotalFeeINR?: number; section: string; hostelRoom?: string; studentLogin: string; parentLogin: string; confirmedAt: string }[];
+
+  // Fee Structure override per student (Class & Stream wise)
+  updateApplicationFeeStructure: (appId: string, className: string, manualTotalFeeINR: number) => void;
 
   // Applications (Draft / Duplicate Check / Submit)
   submitNewApplication: (
@@ -975,6 +980,26 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
           }),
         })),
 
+      updateApplicationFeeStructure: (appId, className, manualTotalFeeINR) =>
+        set((s) => {
+          const safeFee = Math.max(0, Math.round(Number(manualTotalFeeINR) || 0));
+          const targetApp = s.applications.find((a) => a.id === appId);
+          return {
+            applications: s.applications.map((a) =>
+              a.id === appId
+                ? { ...a, className: className || a.className || '1st Year', manualTotalFeeINR: safeFee }
+                : a,
+            ),
+            confirmedStudentAccounts: targetApp?.confirmedStudentId
+              ? s.confirmedStudentAccounts.map((c) =>
+                  c.studentId === targetApp.confirmedStudentId
+                    ? { ...c, className: className || c.className || '1st Year', manualTotalFeeINR: safeFee }
+                    : c,
+                )
+              : s.confirmedStudentAccounts,
+          };
+        }),
+
       confirmFinalAdmission: (appId, _by) => {
         const st = get();
         const app = st.applications.find((a) => a.id === appId);
@@ -1055,6 +1080,8 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
               rollNo,
               name: app.fullName,
               stream: app.firstChoiceStream,
+              className: app.className || '1st Year',
+              manualTotalFeeINR: app.manualTotalFeeINR,
               section: 'Section A',
               hostelRoom: app.hostelRequired ? hostelRoom : undefined,
               studentLogin,
