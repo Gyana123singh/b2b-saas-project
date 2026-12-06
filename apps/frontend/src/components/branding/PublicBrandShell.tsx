@@ -92,16 +92,10 @@ export function PublicBrandShell({
           <div className="flex items-center space-x-3">
             <Link
               href="/login"
-              className="text-sm font-semibold text-slate-700 hover:text-blue-600 px-3 py-2 transition"
-            >
-              Sign In
-            </Link>
-            <Link
-              href="/register"
               style={{ backgroundColor: accentColor, color: accentText }}
               className="text-sm font-semibold px-4 py-2 rounded-lg shadow-sm transition hover:opacity-90"
             >
-              {useCustomBrand ? 'Enroll / Register' : 'Get Started Free'}
+              Sign In
             </Link>
           </div>
         </div>
