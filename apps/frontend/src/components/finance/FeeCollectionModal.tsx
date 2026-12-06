@@ -17,6 +17,7 @@ import {
   PaymentMode,
   roundMoney,
 } from '@businessos/shared';
+import { financeApi } from '@/lib/finance-api';
 import { useFinanceStore } from '@/store/finance-store';
 import { useFinanceContext } from './FinanceShell';
 import { TenantLetterhead } from '@/components/branding/TenantLetterhead';
@@ -207,7 +208,7 @@ export function FeeCollectionModal({
     if (total > 0) setAmountStr(String(total));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     if (!selectedAccount) return;
@@ -241,14 +242,35 @@ export function FeeCollectionModal({
       }
     }
 
+    const idemKey = `ui-${selectedAccount.studentId}-${numericAmt}-${mode}-${refNo || Date.now()}`;
+    const finalRef = refNo.trim() || (mode === 'CASH' ? `CSH-${Date.now().toString().slice(-5)}` : `UTR-${Date.now().toString().slice(-6)}`);
+
+    // Best-effort sync to backend persistent payment & GL receipt endpoint when online
+    if (financeApi.isConnected()) {
+      try {
+        await financeApi.collectPayment({
+          idempotencyKey: idemKey,
+          studentId: selectedAccount.studentId,
+          amount: numericAmt,
+          mode,
+          referenceNo: finalRef,
+          bankName: mode === 'CHEQUE' || mode === 'DD' ? bankName : undefined,
+          chequeNo: mode === 'CHEQUE' || mode === 'DD' ? chequeNo || finalRef : undefined,
+          instrumentDate: mode === 'CHEQUE' || mode === 'DD' ? instrumentDate : undefined,
+        });
+      } catch {
+        // Offline / student not yet synced to DB: proceed cleanly with local workspace receipt
+      }
+    }
+
     const res = collectPayment({
-      idempotencyKey: `ui-${selectedAccount.studentId}-${numericAmt}-${mode}-${refNo || Date.now()}`,
+      idempotencyKey: idemKey,
       studentId: selectedAccount.studentId,
       amount: numericAmt,
       mode,
-      referenceNo: refNo.trim() || (mode === 'CASH' ? `CSH-${Date.now().toString().slice(-5)}` : `UTR-${Date.now().toString().slice(-6)}`),
+      referenceNo: finalRef,
       bankName: mode === 'CHEQUE' || mode === 'DD' ? bankName : undefined,
-      chequeNo: mode === 'CHEQUE' || mode === 'DD' ? chequeNo || refNo : undefined,
+      chequeNo: mode === 'CHEQUE' || mode === 'DD' ? chequeNo || finalRef : undefined,
       instrumentDate: mode === 'CHEQUE' || mode === 'DD' ? instrumentDate : undefined,
       cashDenominations: mode === 'CASH' ? cashDenoms : undefined,
       manualAllocations: manualAllocList.length > 0 ? manualAllocList : undefined,

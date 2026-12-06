@@ -28,7 +28,9 @@ import {
   answerFinanceNaturalLanguageQuery,
   computeBudgetStatus,
   computeCashierShiftExpectedCash,
+  computeFinancialIntelligenceSummary,
   computeFinancialStatements,
+  computeMultiCampusSummary,
   computePayablesAgeing,
   computeReceivablesAgeing,
   roundMoney,
@@ -65,6 +67,10 @@ export default function FinanceCommandCenterPage() {
     payrollRuns,
     glAccounts,
     journals,
+    fixedAssets,
+    grantsAndDonations,
+    messDiningLogs,
+    transportRoutes,
     bankAccounts,
     bankStatementLines,
     cashierShifts,
@@ -211,6 +217,26 @@ export default function FinanceCommandCenterPage() {
     };
   }, [activeAccounts, accounts, invoices, payments, expenseBills, vendors, bankAccounts, cashierShifts, refunds, concessions, budgets, purchaseOrders, payrollRuns, bankStatementLines, glAccounts, journals, isResidentialCollege]);
 
+  const intelligence = useMemo(
+    () =>
+      computeFinancialIntelligenceSummary({
+        accounts: activeAccounts,
+        expenseBills,
+        glAccounts,
+        journals,
+        fixedAssets,
+        grants: grantsAndDonations,
+        messLogs: messDiningLogs,
+        transportRoutes,
+      }),
+    [activeAccounts, expenseBills, glAccounts, journals, fixedAssets, grantsAndDonations, messDiningLogs, transportRoutes]
+  );
+
+  const multiCampus = useMemo(
+    () => computeMultiCampusSummary(activeAccounts, expenseBills),
+    [activeAccounts, expenseBills]
+  );
+
   const alerts = useMemo(() => {
     const list: { id: string; severity: 'HIGH' | 'MEDIUM' | 'INFO'; title: string; count: number; href: string; actionLabel: string }[] = [];
     if (metrics.unreconciledBank > 0) {
@@ -320,6 +346,78 @@ export default function FinanceCommandCenterPage() {
       )}
 
       {/* FILTER BAR & WIDGET PERSONALIZATION */}
+      {!isClerkRestricted && (
+        <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card space-y-2.5 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-ink-primary flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5 text-teal-700" /> Financial Intelligence & Institutional Unit Economics
+            </span>
+            <span className="font-mono text-[11px] font-bold text-teal-800">
+              90-Day Projected Inflow: {fmt(intelligence.projected90DayCashInflow)}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 font-mono tabular-nums">
+            <div className="p-2.5 rounded-xl bg-surface-subtle border border-line">
+              <span className="text-[10px] font-sans text-ink-muted block">Surplus Margin</span>
+              <strong className={intelligence.surplusMarginPct >= 0 ? 'text-emerald-700' : 'text-rose-700'}>
+                {intelligence.surplusMarginPct}%
+              </strong>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-subtle border border-line">
+              <span className="text-[10px] font-sans text-ink-muted block">Rev / Scholar</span>
+              <strong>{fmt(intelligence.revenuePerStudent)}</strong>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-subtle border border-line">
+              <span className="text-[10px] font-sans text-ink-muted block">Cost / Scholar</span>
+              <strong>{fmt(intelligence.costPerStudent)}</strong>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-subtle border border-line">
+              <span className="text-[10px] font-sans text-ink-muted block">Liquid Cash & Bank</span>
+              <strong className="text-teal-700">{fmt(intelligence.liquidCashAndBank)}</strong>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-subtle border border-line">
+              <span className="text-[10px] font-sans text-ink-muted block">Fixed Assets (NBV)</span>
+              <strong>{fmt(intelligence.fixedAssetNetBookValue)}</strong>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-subtle border border-line">
+              <span className="text-[10px] font-sans text-ink-muted block">Unutilized Grants</span>
+              <strong className="text-amber-800">{fmt(intelligence.conditionalGrantLiability)}</strong>
+            </div>
+          </div>
+          {multiCampus.length > 0 && (
+            <div className="pt-2 border-t border-line overflow-x-auto">
+              <div className="text-[10px] uppercase font-bold text-ink-muted mb-1.5">Campus / Hostel Block Consolidation</div>
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-line text-[10px] uppercase font-mono text-ink-muted">
+                    <th className="py-1.5 pr-3">Campus / Block</th>
+                    <th className="py-1.5 pr-3 text-right">Scholars</th>
+                    <th className="py-1.5 pr-3 text-right">Fee Billed</th>
+                    <th className="py-1.5 pr-3 text-right">Collected</th>
+                    <th className="py-1.5 pr-3 text-right">Expenses</th>
+                    <th className="py-1.5 text-right">Net Position</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line font-mono tabular-nums text-[11px]">
+                  {multiCampus.slice(0, 6).map((c) => (
+                    <tr key={c.campus}>
+                      <td className="py-1.5 pr-3 font-sans font-semibold">{c.campus}</td>
+                      <td className="py-1.5 pr-3 text-right">{c.studentsCount}</td>
+                      <td className="py-1.5 pr-3 text-right">{fmt(c.feeBilled)}</td>
+                      <td className="py-1.5 pr-3 text-right text-emerald-700">{fmt(c.feeCollected)}</td>
+                      <td className="py-1.5 pr-3 text-right text-rose-700">{fmt(c.expensesBooked)}</td>
+                      <td className={`py-1.5 text-right font-bold ${c.netCashPosition >= 0 ? 'text-teal-800' : 'text-rose-700'}`}>
+                        {fmt(c.netCashPosition)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {!isClerkRestricted && (
         <div className="bg-surface-card border border-line rounded-2xl p-3.5 shadow-card flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">

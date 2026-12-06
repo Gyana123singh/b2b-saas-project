@@ -1,22 +1,37 @@
 import {
   CurrencyCode,
   fromMinorUnits,
+  IAccountingPeriod,
+  IAccountRegisterEntry,
   IBankStatementLine,
   IBudgetAllocation,
+  ICashFlowStatement,
   ICashierShift,
   IChartOfAccount,
+  IDepositLedgerEntry,
   IExpenseBill,
   IFeeInvoice,
+  IFinancialYear,
+  IFixedAssetItem,
+  IGrantOrDonation,
   IInstallmentRule,
+  IInventoryItem,
   IJournalEntry,
   IJournalLine,
+  ILateFineRule,
+  IMessDiningLog,
   INoDuesClearanceItem,
   IPaymentAllocation,
   IPaymentTransaction,
   IPayrollLineItem,
   IPurchaseOrder,
+  IReceivableAnalyticsSummary,
+  IReceivableSegmentBreakdown,
   ISalaryStructure,
+  IStatutoryTaxSummary,
+  IFinancialIntelligenceSummary,
   IStudentFeeAccount,
+  ITransportRouteLedger,
   roundMoney,
   toMinorUnits,
   VoucherType,
@@ -278,14 +293,21 @@ export function computeTrialBalance(
   totalCredit: number;
   isBalanced: boolean;
 } {
-  const totalsByAcct: Record<string, { debitMinor: number; creditMinor: number }> = {};
+  const totalsById: Record<string, { debitMinor: number; creditMinor: number }> = {};
+  const totalsByCode: Record<string, { debitMinor: number; creditMinor: number }> = {};
   for (const j of journals) {
+    if (j.approvalStatus === 'DRAFT') continue;
     for (const l of j.lines) {
-      if (!totalsByAcct[l.glAccountId]) {
-        totalsByAcct[l.glAccountId] = { debitMinor: 0, creditMinor: 0 };
+      if (l.glAccountId) {
+        if (!totalsById[l.glAccountId]) totalsById[l.glAccountId] = { debitMinor: 0, creditMinor: 0 };
+        totalsById[l.glAccountId].debitMinor += toMinorUnits(l.debit);
+        totalsById[l.glAccountId].creditMinor += toMinorUnits(l.credit);
       }
-      totalsByAcct[l.glAccountId].debitMinor += toMinorUnits(l.debit);
-      totalsByAcct[l.glAccountId].creditMinor += toMinorUnits(l.credit);
+      if (l.glAccountCode) {
+        if (!totalsByCode[l.glAccountCode]) totalsByCode[l.glAccountCode] = { debitMinor: 0, creditMinor: 0 };
+        totalsByCode[l.glAccountCode].debitMinor += toMinorUnits(l.debit);
+        totalsByCode[l.glAccountCode].creditMinor += toMinorUnits(l.credit);
+      }
     }
   }
 
@@ -298,7 +320,7 @@ export function computeTrialBalance(
     const openingDebitMinor = isDebitNormal && openMinor > 0 ? openMinor : 0;
     const openingCreditMinor = !isDebitNormal && openMinor > 0 ? openMinor : 0;
 
-    const activity = totalsByAcct[acct.id] || { debitMinor: 0, creditMinor: 0 };
+    const activity = totalsById[acct.id] || totalsByCode[acct.code] || { debitMinor: 0, creditMinor: 0 };
     const netMinor = openingDebitMinor + activity.debitMinor - (openingCreditMinor + activity.creditMinor);
 
     const closingDebitMinor = netMinor > 0 ? netMinor : 0;
@@ -366,6 +388,8 @@ export function computeFinancialStatements(accounts: IChartOfAccount[], journals
 
   const netSurplusMinor = totalIncomeMinor - totalExpenseMinor;
 
+  const cashFlow = computeCashFlowStatement(accounts, journals);
+
   return {
     trialBalance: tb,
     incomeAndExpenditure: {
@@ -383,6 +407,277 @@ export function computeFinancialStatements(accounts: IChartOfAccount[], journals
       totalLiabilitiesAndEquity: fromMinorUnits(totalLiabilitiesMinor + totalEquityMinor + netSurplusMinor),
       isBalanced: totalAssetsMinor === totalLiabilitiesMinor + totalEquityMinor + netSurplusMinor,
     },
+    cashFlow,
+  };
+}
+
+export function computeCashFlowStatement(
+  accounts: IChartOfAccount[],
+  journals: IJournalEntry[]
+): ICashFlowStatement {
+  const cashBankCodes = new Set(
+    accounts
+      .filter((a) => /cash|bank/i.test(a.groupName) || a.code === '1001' || a.code === '1002' || a.code === '1003')
+      .map((a) => a.code)
+  );
+  const cashBankIds = new Set(
+    accounts
+      .filter((a) => cashBankCodes.has(a.code))
+      .map((a) => a.id)
+  );
+
+  const openingCashBankMinor = accounts
+    .filter((a) => cashBankCodes.has(a.code))
+    .reduce((sum, a) => sum + toMinorUnits(a.openingBalance), 0);
+
+  let operatingInflowsMinor = 0;
+  let operatingOutflowsMinor = 0;
+  let investingNetMinor = 0;
+  let financingNetMinor = 0;
+
+  for (const j of journals) {
+    if (j.approvalStatus === 'DRAFT') continue;
+    for (const l of j.lines) {
+      const isCashLine = cashBankIds.has(l.glAccountId) || cashBankCodes.has(l.glAccountCode);
+      if (isCashLine) continue;
+
+      const pairedCashLine = j.lines.some(
+        (other) => cashBankIds.has(other.glAccountId) || cashBankCodes.has(other.glAccountCode)
+      );
+      if (!pairedCashLine) continue;
+
+      const acct = accounts.find((a) => a.id === l.glAccountId || a.code === l.glAccountCode);
+      const grp = (acct?.groupName || '').toLowerCase();
+      const debitMinor = toMinorUnits(l.debit);
+      const creditMinor = toMinorUnits(l.credit);
+
+      if (grp.includes('fixed asset') || grp.includes('equipment') || grp.includes('building') || grp.includes('land') || grp.includes('vehicle')) {
+        investingNetMinor += creditMinor - debitMinor;
+      } else if (grp.includes('loan') || grp.includes('equity') || grp.includes('corpus') || grp.includes('deposit')) {
+        financingNetMinor += creditMinor - debitMinor;
+      } else {
+        operatingInflowsMinor += creditMinor;
+        operatingOutflowsMinor += debitMinor;
+      }
+    }
+  }
+
+  const netOperatingMinor = operatingInflowsMinor - operatingOutflowsMinor;
+  const netChangeMinor = netOperatingMinor + investingNetMinor + financingNetMinor;
+
+  return {
+    operatingInflows: fromMinorUnits(operatingInflowsMinor),
+    operatingOutflows: fromMinorUnits(operatingOutflowsMinor),
+    netOperatingCash: fromMinorUnits(netOperatingMinor),
+    investingNetCash: fromMinorUnits(investingNetMinor),
+    financingNetCash: fromMinorUnits(financingNetMinor),
+    openingCashAndBank: fromMinorUnits(openingCashBankMinor),
+    netCashChange: fromMinorUnits(netChangeMinor),
+    closingCashAndBank: fromMinorUnits(openingCashBankMinor + netChangeMinor),
+    lines: [
+      { section: 'OPERATING', label: 'Fee & Institutional Receipts', amount: fromMinorUnits(operatingInflowsMinor) },
+      { section: 'OPERATING', label: 'Operating, Payroll & Vendor Outflows', amount: -fromMinorUnits(operatingOutflowsMinor) },
+      { section: 'INVESTING', label: 'Fixed Assets & Capital Expenditure', amount: fromMinorUnits(investingNetMinor) },
+      { section: 'FINANCING', label: 'Deposits, Loans & Capital/Corpus Funds', amount: fromMinorUnits(financingNetMinor) },
+    ],
+  };
+}
+
+export function buildAccountLedgerRegister(params: {
+  account: IChartOfAccount;
+  journals: IJournalEntry[];
+  fromDate?: string;
+  toDate?: string;
+}): {
+  openingBalance: number;
+  closingBalance: number;
+  totalDebit: number;
+  totalCredit: number;
+  entries: IAccountRegisterEntry[];
+} {
+  const { account, journals, fromDate, toDate } = params;
+  const isDebitNormal = account.type === 'ASSET' || account.type === 'EXPENSE';
+  let runningMinor = isDebitNormal ? toMinorUnits(account.openingBalance) : -toMinorUnits(account.openingBalance);
+  let totalDebitMinor = 0;
+  let totalCreditMinor = 0;
+
+  const sorted = [...journals]
+    .filter((j) => j.approvalStatus !== 'DRAFT')
+    .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.voucherNo.localeCompare(b.voucherNo));
+
+  const entries: IAccountRegisterEntry[] = [];
+  let effectiveOpeningMinor = runningMinor;
+
+  for (const j of sorted) {
+    const matchedLines = j.lines.filter(
+      (l) => l.glAccountId === account.id || l.glAccountCode === account.code
+    );
+    if (matchedLines.length === 0) continue;
+
+    for (const line of matchedLines) {
+      const dMinor = toMinorUnits(line.debit);
+      const cMinor = toMinorUnits(line.credit);
+      runningMinor += dMinor - cMinor;
+
+      if (fromDate && j.entryDate < fromDate) {
+        effectiveOpeningMinor = runningMinor;
+        continue;
+      }
+      if (toDate && j.entryDate > toDate) continue;
+
+      totalDebitMinor += dMinor;
+      totalCreditMinor += cMinor;
+      const contra = j.lines
+        .filter((other) => other.glAccountCode !== line.glAccountCode)
+        .map((other) => other.glAccountName)
+        .join(', ');
+
+      entries.push({
+        journalId: j.id,
+        date: j.entryDate,
+        voucherNo: j.voucherNo,
+        voucherType: j.voucherType,
+        particulars: j.narration,
+        contraAccounts: contra || account.name,
+        sourceModule: j.sourceModule,
+        debit: fromMinorUnits(dMinor),
+        credit: fromMinorUnits(cMinor),
+        runningBalance: fromMinorUnits(Math.abs(runningMinor)),
+        reversedByEntryId: j.reversedByEntryId,
+        reversalOfEntryId: j.reversalOfEntryId,
+      });
+    }
+  }
+
+  return {
+    openingBalance: fromMinorUnits(Math.abs(effectiveOpeningMinor)),
+    closingBalance: fromMinorUnits(Math.abs(runningMinor)),
+    totalDebit: fromMinorUnits(totalDebitMinor),
+    totalCredit: fromMinorUnits(totalCreditMinor),
+    entries,
+  };
+}
+
+export function seedDefaultIndianInstitutionCoA(
+  tenantId: string,
+  institutionScope: 'ALL' | 'EDUCATION' | 'RESIDENTIAL_COLLEGE' = 'ALL'
+): Omit<IChartOfAccount, 'id'>[] {
+  const base: Omit<IChartOfAccount, 'id' | 'tenantId'>[] = [
+    // ASSETS
+    { code: '1001', name: 'Cash in Hand', type: 'ASSET', groupName: 'Cash & Cash Equivalents', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1002', name: 'Institutional Bank Account (Main)', type: 'ASSET', groupName: 'Bank Accounts', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1003', name: 'Savings / Escrow Bank Account', type: 'ASSET', groupName: 'Bank Accounts', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1100', name: 'Student Fee Receivables', type: 'ASSET', groupName: 'Current Assets', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1110', name: 'Other Receivables', type: 'ASSET', groupName: 'Current Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1120', name: 'Vendor Advances', type: 'ASSET', groupName: 'Advances', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1130', name: 'Staff Advances & Loans Receivable', type: 'ASSET', groupName: 'Advances', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1200', name: 'Stores & Inventory Stock', type: 'ASSET', groupName: 'Inventory', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1501', name: 'Furniture & Fixtures', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1502', name: 'Computers & IT Infrastructure', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1503', name: 'Laboratory Equipment', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1504', name: 'Library Books & Periodicals', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1505', name: 'Campus Buildings & Structures', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1506', name: 'Campus Land', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1507', name: 'Transport Vehicles & Buses', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '1590', name: 'Accumulated Depreciation', type: 'ASSET', groupName: 'Fixed Assets', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    // LIABILITIES
+    { code: '2001', name: 'Student Refund Payable', type: 'LIABILITY', groupName: 'Current Liabilities', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '2010', name: 'Security Deposits Payable', type: 'LIABILITY', groupName: 'Refundable Deposits', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '2011', name: 'Hostel Caution Deposits', type: 'LIABILITY', groupName: 'Refundable Deposits', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'RESIDENTIAL_COLLEGE' },
+    { code: '2100', name: 'Vendor & Sundry Payables', type: 'LIABILITY', groupName: 'Current Liabilities', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '2200', name: 'Salary Payable', type: 'LIABILITY', groupName: 'Payroll Liabilities', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '2210', name: 'Statutory Deductions Payable (EPF/ESI/PT/TDS)', type: 'LIABILITY', groupName: 'Statutory Liabilities', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '2300', name: 'Institutional Loans Payable', type: 'LIABILITY', groupName: 'Loans & Borrowings', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '2400', name: 'Conditional Grants Unutilized Liability', type: 'LIABILITY', groupName: 'Restricted Grants', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    // EQUITY & FUNDS
+    { code: '3001', name: 'Institutional Corpus & General Fund', type: 'EQUITY', groupName: 'Corpus & General Funds', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '3010', name: 'Restricted Endowment Fund', type: 'EQUITY', groupName: 'Restricted Funds', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    // INCOME
+    { code: '4001', name: 'Admission Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4002', name: 'Registration Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4003', name: 'Tuition Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4004', name: 'Examination Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4005', name: 'Development Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4006', name: 'Library & Laboratory Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4007', name: 'Sports & Activity Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4010', name: 'Hostel Accommodation Fees', type: 'INCOME', groupName: 'Residential Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'RESIDENTIAL_COLLEGE' },
+    { code: '4011', name: 'Mess & Dining Fees', type: 'INCOME', groupName: 'Residential Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'RESIDENTIAL_COLLEGE' },
+    { code: '4012', name: 'Transport Route Fees', type: 'INCOME', groupName: 'Transport Income', normalBalance: 'CREDIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4090', name: 'Other Student & Misc Fees', type: 'INCOME', groupName: 'Student Fee Income', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4101', name: 'Interest Income', type: 'INCOME', groupName: 'Other Institutional Income', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4102', name: 'Donations & Sponsorships', type: 'INCOME', groupName: 'Donations & Grants', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '4103', name: 'Government & Research Grants Recognized', type: 'INCOME', groupName: 'Donations & Grants', normalBalance: 'CREDIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    // EXPENSES
+    { code: '5001', name: 'Faculty & Teaching Salary', type: 'EXPENSE', groupName: 'Payroll Expenses', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5002', name: 'Non-Teaching & Support Staff Salary', type: 'EXPENSE', groupName: 'Payroll Expenses', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5010', name: 'Scholarship & Fee Concession Expense', type: 'EXPENSE', groupName: 'Concessions & Waivers', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5101', name: 'Electricity, Water & Utilities', type: 'EXPENSE', groupName: 'Utilities & Infrastructure', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5102', name: 'Internet & Telecommunications', type: 'EXPENSE', groupName: 'Utilities & Infrastructure', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5103', name: 'Repairs & Building Maintenance', type: 'EXPENSE', groupName: 'Utilities & Infrastructure', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5201', name: 'Hostel Operating Expenses', type: 'EXPENSE', groupName: 'Residential Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'RESIDENTIAL_COLLEGE' },
+    { code: '5202', name: 'Mess Groceries & Dining Expenses', type: 'EXPENSE', groupName: 'Residential Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'RESIDENTIAL_COLLEGE' },
+    { code: '5203', name: 'Transport Fuel & Vehicle Maintenance', type: 'EXPENSE', groupName: 'Transport Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5301', name: 'Stationery, Books & Lab Consumables', type: 'EXPENSE', groupName: 'Academic Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5302', name: 'Examination & Sports Expenses', type: 'EXPENSE', groupName: 'Academic Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5401', name: 'Insurance, Advertisement & Software', type: 'EXPENSE', groupName: 'Administrative Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5402', name: 'Professional, Audit & Legal Fees', type: 'EXPENSE', groupName: 'Administrative Expenses', normalBalance: 'DEBIT', systemManaged: false, openingBalance: 0, active: true, institutionScope: 'ALL' },
+    { code: '5500', name: 'Depreciation Expense', type: 'EXPENSE', groupName: 'Depreciation', normalBalance: 'DEBIT', systemManaged: true, openingBalance: 0, active: true, institutionScope: 'ALL' },
+  ];
+
+  return base
+    .filter((a) => institutionScope === 'ALL' || a.institutionScope === 'ALL' || a.institutionScope === institutionScope)
+    .map((a) => ({ ...a, tenantId }));
+}
+
+export function seedFinancialYearWithPeriods(params: {
+  tenantId: string;
+  startYear: number;
+  isCurrent?: boolean;
+}): {
+  financialYear: Omit<IFinancialYear, 'id'>;
+  periods: Omit<IAccountingPeriod, 'id' | 'financialYearId'>[];
+} {
+  const { tenantId, startYear, isCurrent = true } = params;
+  const endYearShort = String((startYear + 1) % 100).padStart(2, '0');
+  const code = `FY${startYear}-${endYearShort}`;
+  const months: { month: number; yearOffset: number; label: string; days: number }[] = [
+    { month: 4, yearOffset: 0, label: 'Apr', days: 30 },
+    { month: 5, yearOffset: 0, label: 'May', days: 31 },
+    { month: 6, yearOffset: 0, label: 'Jun', days: 30 },
+    { month: 7, yearOffset: 0, label: 'Jul', days: 31 },
+    { month: 8, yearOffset: 0, label: 'Aug', days: 31 },
+    { month: 9, yearOffset: 0, label: 'Sep', days: 30 },
+    { month: 10, yearOffset: 0, label: 'Oct', days: 31 },
+    { month: 11, yearOffset: 0, label: 'Nov', days: 30 },
+    { month: 12, yearOffset: 0, label: 'Dec', days: 31 },
+    { month: 1, yearOffset: 1, label: 'Jan', days: 31 },
+    { month: 2, yearOffset: 1, label: 'Feb', days: (startYear + 1) % 4 === 0 && ((startYear + 1) % 100 !== 0 || (startYear + 1) % 400 === 0) ? 29 : 28 },
+    { month: 3, yearOffset: 1, label: 'Mar', days: 31 },
+  ];
+
+  return {
+    financialYear: {
+      tenantId,
+      code,
+      label: `FY ${startYear}-${endYearShort} (Apr 1, ${startYear} – Mar 31, ${startYear + 1})`,
+      startDate: `${startYear}-04-01`,
+      endDate: `${startYear + 1}-03-31`,
+      status: 'OPEN',
+      isCurrent,
+    },
+    periods: months.map((m) => {
+      const y = startYear + m.yearOffset;
+      const mm = String(m.month).padStart(2, '0');
+      return {
+        tenantId,
+        financialYearCode: code,
+        periodKey: `${y}-${mm}`,
+        label: `${m.label} ${y}`,
+        startDate: `${y}-${mm}-01`,
+        endDate: `${y}-${mm}-${String(m.days).padStart(2, '0')}`,
+        status: 'OPEN',
+      };
+    }),
   };
 }
 
@@ -442,66 +737,190 @@ export function computeBudgetStatus(
 }
 
 export interface AgeingBuckets {
-  current: number;
+  current: number; // Not Due
   days1To15: number;
   days16To30: number;
-  days31To60: number;
-  days60Plus: number;
+  days1To30: number; // Spec: 1–30 Days
+  days31To60: number; // Spec: 31–60 Days
+  days61To90: number; // Spec: 61–90 Days
+  days91To180: number; // Spec: 91–180 Days
+  days180Plus: number; // Spec: Above 180 Days
+  days60Plus: number; // Convenience aggregate (61+)
   total: number;
 }
 
-export function computeReceivablesAgeing(invoices: IFeeInvoice[], asOfDate: string): AgeingBuckets {
+export function computeLateFineAmount(params: {
+  balanceAmount: number;
+  dueDate: string;
+  asOfDate: string;
+  rule: ILateFineRule;
+}): { overdueDays: number; fineAmount: number } {
+  const { balanceAmount, dueDate, asOfDate, rule } = params;
+  if (!rule.enabled || toMinorUnits(balanceAmount) <= 0 || toMinorUnits(rule.amount) <= 0) {
+    return { overdueDays: 0, fineAmount: 0 };
+  }
   const refTime = new Date(asOfDate).getTime();
-  const b = { c: 0, d15: 0, d30: 0, d60: 0, d60p: 0 };
+  const dueTime = new Date(dueDate).getTime();
+  const rawOverdue = Math.floor((refTime - dueTime) / (1000 * 60 * 60 * 24));
+  const chargeableDays = rawOverdue - Math.max(0, rule.graceDays || 0);
+  if (chargeableDays <= 0) {
+    return { overdueDays: Math.max(0, rawOverdue), fineAmount: 0 };
+  }
 
-  for (const inv of invoices) {
-    if (inv.status === 'CANCELLED' || inv.status === 'PAID') continue;
-    const balMinor = toMinorUnits(inv.balanceAmount);
+  const unitFineMinor = toMinorUnits(rule.amount);
+  const rawFineMinor = rule.mode === 'FLAT' ? unitFineMinor : unitFineMinor * chargeableDays;
+  const maxCapMinor = rule.maxCap && rule.maxCap > 0 ? toMinorUnits(rule.maxCap) : rawFineMinor;
+  const fineMinor = Math.min(rawFineMinor, maxCapMinor);
+  return { overdueDays: rawOverdue, fineAmount: fromMinorUnits(fineMinor) };
+}
+
+function bucketizeAgeing(
+  items: Array<{ dueDate: string; balanceAmount: number }>,
+  asOfDate: string
+): AgeingBuckets {
+  const refTime = new Date(asOfDate).getTime();
+  const b = { c: 0, d15: 0, d30: 0, d60: 0, d90: 0, d180: 0, d180p: 0 };
+
+  for (const item of items) {
+    const balMinor = toMinorUnits(item.balanceAmount);
     if (balMinor <= 0) continue;
-    const dueTime = new Date(inv.dueDate).getTime();
+    const dueTime = new Date(item.dueDate).getTime();
     const diffDays = Math.floor((refTime - dueTime) / (1000 * 60 * 60 * 24));
     if (diffDays <= 0) b.c += balMinor;
     else if (diffDays <= 15) b.d15 += balMinor;
     else if (diffDays <= 30) b.d30 += balMinor;
     else if (diffDays <= 60) b.d60 += balMinor;
-    else b.d60p += balMinor;
+    else if (diffDays <= 90) b.d90 += balMinor;
+    else if (diffDays <= 180) b.d180 += balMinor;
+    else b.d180p += balMinor;
   }
+
+  const d1To30 = b.d15 + b.d30;
+  const d60Plus = b.d90 + b.d180 + b.d180p;
 
   return {
     current: fromMinorUnits(b.c),
     days1To15: fromMinorUnits(b.d15),
     days16To30: fromMinorUnits(b.d30),
+    days1To30: fromMinorUnits(d1To30),
     days31To60: fromMinorUnits(b.d60),
-    days60Plus: fromMinorUnits(b.d60p),
-    total: fromMinorUnits(b.c + b.d15 + b.d30 + b.d60 + b.d60p),
+    days61To90: fromMinorUnits(b.d90),
+    days91To180: fromMinorUnits(b.d180),
+    days180Plus: fromMinorUnits(b.d180p),
+    days60Plus: fromMinorUnits(d60Plus),
+    total: fromMinorUnits(b.c + d1To30 + b.d60 + d60Plus),
+  };
+}
+
+export function computeReceivablesAgeing(invoices: IFeeInvoice[], asOfDate: string): AgeingBuckets {
+  return bucketizeAgeing(
+    invoices.filter((inv) => inv.status !== 'CANCELLED' && inv.status !== 'PAID'),
+    asOfDate
+  );
+}
+
+function groupReceivableSegment(
+  accounts: IStudentFeeAccount[],
+  keyFn: (a: IStudentFeeAccount) => string
+): IReceivableSegmentBreakdown[] {
+  const buckets: Record<
+    string,
+    { count: number; billedMinor: number; collectedMinor: number; outMinor: number; overdueMinor: number }
+  > = {};
+
+  for (const a of accounts) {
+    const key = keyFn(a) || 'Unassigned';
+    if (!buckets[key]) {
+      buckets[key] = { count: 0, billedMinor: 0, collectedMinor: 0, outMinor: 0, overdueMinor: 0 };
+    }
+    buckets[key].count += 1;
+    buckets[key].billedMinor += toMinorUnits(a.totalBilled);
+    buckets[key].collectedMinor += toMinorUnits(a.totalCollected);
+    buckets[key].outMinor += toMinorUnits(a.totalOutstanding);
+    buckets[key].overdueMinor += toMinorUnits(a.overdueAmount);
+  }
+
+  return Object.entries(buckets)
+    .map(([segment, s]) => ({
+      segment,
+      studentsCount: s.count,
+      totalBilled: fromMinorUnits(s.billedMinor),
+      totalCollected: fromMinorUnits(s.collectedMinor),
+      totalOutstanding: fromMinorUnits(s.outMinor),
+      overdueAmount: fromMinorUnits(s.overdueMinor),
+      collectionPct: s.billedMinor > 0 ? roundMoney((s.collectedMinor / s.billedMinor) * 100) : 0,
+    }))
+    .sort((a, b) => b.totalOutstanding - a.totalOutstanding);
+}
+
+export function computeAccountsReceivableAnalytics(params: {
+  accounts: IStudentFeeAccount[];
+  invoices: IFeeInvoice[];
+  payments: IPaymentTransaction[];
+  asOfDate: string;
+}): IReceivableAnalyticsSummary {
+  const { accounts, invoices, payments, asOfDate } = params;
+  const refMs = new Date(asOfDate).getTime();
+
+  let billedMinor = 0;
+  let collectedMinor = 0;
+  let outMinor = 0;
+  let overdueMinor = 0;
+
+  for (const a of accounts) {
+    billedMinor += toMinorUnits(a.totalBilled);
+    collectedMinor += toMinorUnits(a.totalCollected);
+    outMinor += toMinorUnits(a.totalOutstanding);
+    overdueMinor += toMinorUnits(a.overdueAmount);
+  }
+
+  let dueBilledMinor = 0;
+  let dueCollectedMinor = 0;
+  for (const inv of invoices) {
+    if (inv.status === 'CANCELLED') continue;
+    if (new Date(inv.dueDate).getTime() <= refMs) {
+      dueBilledMinor += toMinorUnits(inv.totalAmount);
+      dueCollectedMinor += toMinorUnits(inv.paidAmount);
+    }
+  }
+
+  const invById = new Map(invoices.map((i) => [i.id, i]));
+  let delayWeightedDays = 0;
+  let delayWeightMinor = 0;
+  for (const p of payments) {
+    if (p.status !== 'SUCCESSFUL' || !p.allocations || p.allocations.length === 0) continue;
+    const paidMs = new Date(p.collectedAt.slice(0, 10)).getTime();
+    for (const al of p.allocations) {
+      const inv = invById.get(al.invoiceId);
+      if (!inv) continue;
+      const dueMs = new Date(inv.dueDate).getTime();
+      const delayDays = Math.max(0, Math.floor((paidMs - dueMs) / (1000 * 60 * 60 * 24)));
+      const wt = toMinorUnits(al.amountApplied);
+      delayWeightedDays += delayDays * wt;
+      delayWeightMinor += wt;
+    }
+  }
+
+  return {
+    totalBilled: fromMinorUnits(billedMinor),
+    totalCollected: fromMinorUnits(collectedMinor),
+    collectionPct: billedMinor > 0 ? roundMoney((collectedMinor / billedMinor) * 100) : 0,
+    outstandingFees: fromMinorUnits(outMinor),
+    overdueFees: fromMinorUnits(overdueMinor),
+    collectionEfficiencyPct:
+      dueBilledMinor > 0 ? roundMoney((dueCollectedMinor / dueBilledMinor) * 100) : billedMinor > 0 ? roundMoney((collectedMinor / billedMinor) * 100) : 0,
+    avgCollectionDelayDays: delayWeightMinor > 0 ? roundMoney(delayWeightedDays / delayWeightMinor) : 0,
+    byClass: groupReceivableSegment(accounts, (a) => a.classOrYear),
+    byStream: groupReceivableSegment(accounts, (a) => a.stream),
+    byCampus: groupReceivableSegment(accounts, (a) => a.campusId || a.hostelBlockName || 'Main Campus'),
   };
 }
 
 export function computePayablesAgeing(bills: IExpenseBill[], asOfDate: string): AgeingBuckets {
-  const refTime = new Date(asOfDate).getTime();
-  const b = { c: 0, d15: 0, d30: 0, d60: 0, d60p: 0 };
-
-  for (const bill of bills) {
-    if (bill.status === 'PAID' || bill.status === 'REJECTED') continue;
-    const balMinor = toMinorUnits(bill.balanceAmount);
-    if (balMinor <= 0) continue;
-    const dueTime = new Date(bill.dueDate).getTime();
-    const diffDays = Math.floor((refTime - dueTime) / (1000 * 60 * 60 * 24));
-    if (diffDays <= 0) b.c += balMinor;
-    else if (diffDays <= 15) b.d15 += balMinor;
-    else if (diffDays <= 30) b.d30 += balMinor;
-    else if (diffDays <= 60) b.d60 += balMinor;
-    else b.d60p += balMinor;
-  }
-
-  return {
-    current: fromMinorUnits(b.c),
-    days1To15: fromMinorUnits(b.d15),
-    days16To30: fromMinorUnits(b.d30),
-    days31To60: fromMinorUnits(b.d60),
-    days60Plus: fromMinorUnits(b.d60p),
-    total: fromMinorUnits(b.c + b.d15 + b.d30 + b.d60 + b.d60p),
-  };
+  return bucketizeAgeing(
+    bills.filter((bill) => bill.status !== 'PAID' && bill.status !== 'REJECTED'),
+    asOfDate
+  );
 }
 
 export function calculatePayrollLine(params: {
@@ -854,4 +1273,301 @@ export function answerFinanceNaturalLanguageQuery(params: {
       amount: p.amount,
     })),
   };
+}
+
+// ============================================================================
+// RESIDENTIAL COLLEGE ANALYTICS (MESS & TRANSPORT ROUTE PROFITABILITY)
+// ============================================================================
+
+export function computeMessAnalytics(logs: IMessDiningLog[]): {
+  totalRevenue: number;
+  totalFoodExpenditure: number;
+  totalWastageCost: number;
+  totalMealsServed: number;
+  avgCostPerMeal: number;
+  avgCostPerStudent: number;
+  messSurplusOrDeficit: number;
+} {
+  let revMinor = 0;
+  let foodMinor = 0;
+  let wastageMinor = 0;
+  let totalMeals = 0;
+  let totalHostellers = 0;
+
+  for (const l of logs) {
+    revMinor += toMinorUnits(l.messPlanBilledRevenue) + toMinorUnits(l.guestMealRevenue);
+    foodMinor += toMinorUnits(l.foodPurchaseCost);
+    wastageMinor += toMinorUnits(l.wastageCost);
+    totalMeals += Math.max(0, l.mealsServed || 0);
+    totalHostellers += Math.max(0, l.activeHostellers || 0);
+  }
+
+  const avgCostPerMeal = totalMeals > 0 ? roundMoney(fromMinorUnits(foodMinor) / totalMeals) : 0;
+  const avgCostPerStudent = totalHostellers > 0 ? roundMoney(fromMinorUnits(foodMinor) / totalHostellers) : 0;
+
+  return {
+    totalRevenue: fromMinorUnits(revMinor),
+    totalFoodExpenditure: fromMinorUnits(foodMinor),
+    totalWastageCost: fromMinorUnits(wastageMinor),
+    totalMealsServed: totalMeals,
+    avgCostPerMeal,
+    avgCostPerStudent,
+    messSurplusOrDeficit: fromMinorUnits(revMinor - foodMinor),
+  };
+}
+
+export function computeTransportRouteProfitability(routes: ITransportRouteLedger[]): {
+  routes: Array<
+    ITransportRouteLedger & {
+      totalOperatingCost: number;
+      netProfit: number;
+      profitMarginPct: number;
+    }
+  >;
+  totalRevenue: number;
+  totalOperatingCost: number;
+  netProfit: number;
+} {
+  let totalRevMinor = 0;
+  let totalCostMinor = 0;
+
+  const computed = routes.map((r) => {
+    const revMinor = toMinorUnits(r.monthlyFeeCollected);
+    const costMinor =
+      toMinorUnits(r.driverSalaryAllocated) +
+      toMinorUnits(r.fuelExpense) +
+      toMinorUnits(r.repairsAndMaintenance) +
+      toMinorUnits(r.insuranceAndPermitCost) +
+      toMinorUnits(r.vehicleDepreciation);
+    totalRevMinor += revMinor;
+    totalCostMinor += costMinor;
+    const netMinor = revMinor - costMinor;
+    const margin = revMinor > 0 ? roundMoney((netMinor / revMinor) * 100) : 0;
+
+    return {
+      ...r,
+      totalOperatingCost: fromMinorUnits(costMinor),
+      netProfit: fromMinorUnits(netMinor),
+      profitMarginPct: margin,
+    };
+  });
+
+  return {
+    routes: computed,
+    totalRevenue: fromMinorUnits(totalRevMinor),
+    totalOperatingCost: fromMinorUnits(totalCostMinor),
+    netProfit: fromMinorUnits(totalRevMinor - totalCostMinor),
+  };
+}
+
+export function computeMonthlyAssetDepreciation(asset: Pick<
+  IFixedAssetItem,
+  'category' | 'cost' | 'salvageValue' | 'usefulLifeYears' | 'depreciationMethod' | 'annualRatePct' | 'accumulatedDepreciation' | 'status'
+>): number {
+  if (asset.status !== 'ACTIVE' || asset.category === 'LAND') return 0;
+  const costMinor = toMinorUnits(asset.cost);
+  const salvageMinor = Math.min(costMinor, toMinorUnits(asset.salvageValue || 0));
+  const accumMinor = toMinorUnits(asset.accumulatedDepreciation || 0);
+  const remainingDepreciableMinor = Math.max(0, costMinor - salvageMinor - accumMinor);
+  if (remainingDepreciableMinor === 0) return 0;
+
+  let monthlyMinor = 0;
+  if (asset.depreciationMethod === 'WDV') {
+    const nbvMinor = Math.max(0, costMinor - accumMinor);
+    monthlyMinor = Math.round((nbvMinor * (asset.annualRatePct || 0)) / 100 / 12);
+  } else {
+    const lifeMonths = Math.max(1, (asset.usefulLifeYears || 1) * 12);
+    monthlyMinor = Math.round((costMinor - salvageMinor) / lifeMonths);
+  }
+
+  return fromMinorUnits(Math.min(remainingDepreciableMinor, Math.max(0, monthlyMinor)));
+}
+
+// ============================================================================
+// STATUTORY COMPLIANCE (GST / TDS) & FINANCIAL INTELLIGENCE
+// ============================================================================
+
+export function computeStatutoryTaxSummary(params: {
+  invoices: IFeeInvoice[];
+  expenseBills: IExpenseBill[];
+  fromDate?: string;
+  toDate?: string;
+}): IStatutoryTaxSummary {
+  const { invoices, expenseBills, fromDate, toDate } = params;
+  const inRange = (d?: string) => {
+    if (!d) return true;
+    if (fromDate && d < fromDate) return false;
+    if (toDate && d > toDate) return false;
+    return true;
+  };
+
+  let outputGstMinor = 0;
+  let taxableInvoicesCount = 0;
+  for (const inv of invoices) {
+    if (inv.status === 'CANCELLED' || !inRange(inv.issueDate)) continue;
+    const taxM = toMinorUnits(inv.taxAmount || 0);
+    if (taxM > 0) {
+      outputGstMinor += taxM;
+      taxableInvoicesCount += 1;
+    }
+  }
+
+  let inputGstMinor = 0;
+  let tdsMinor = 0;
+  let tdsBillsCount = 0;
+  const vendorTdsMap: Record<string, { grossMinor: number; tdsMinor: number; billsCount: number }> = {};
+
+  for (const b of expenseBills) {
+    if (b.status === 'REJECTED' || !inRange(b.billDate)) continue;
+    inputGstMinor += toMinorUnits(b.taxAmount || 0);
+    const bTdsM = toMinorUnits(b.tdsAmount || 0);
+    if (bTdsM > 0) {
+      tdsMinor += bTdsM;
+      tdsBillsCount += 1;
+      const vKey = b.vendorName || 'Sundry Vendor';
+      if (!vendorTdsMap[vKey]) vendorTdsMap[vKey] = { grossMinor: 0, tdsMinor: 0, billsCount: 0 };
+      vendorTdsMap[vKey].grossMinor += toMinorUnits(b.grossAmount || 0);
+      vendorTdsMap[vKey].tdsMinor += bTdsM;
+      vendorTdsMap[vKey].billsCount += 1;
+    }
+  }
+
+  const netGstMinor = Math.max(0, outputGstMinor - inputGstMinor);
+
+  return {
+    fromDate,
+    toDate,
+    outputGst: fromMinorUnits(outputGstMinor),
+    inputGst: fromMinorUnits(inputGstMinor),
+    netGstPayable: fromMinorUnits(netGstMinor),
+    taxableInvoicesCount,
+    tdsDeductedPayable: fromMinorUnits(tdsMinor),
+    tdsBillsCount,
+    tdsByVendor: Object.entries(vendorTdsMap)
+      .map(([vendorName, v]) => ({
+        vendorName,
+        grossAmount: fromMinorUnits(v.grossMinor),
+        tdsAmount: fromMinorUnits(v.tdsMinor),
+        billsCount: v.billsCount,
+      }))
+      .sort((a, b) => b.tdsAmount - a.tdsAmount),
+  };
+}
+
+export function computeFinancialIntelligenceSummary(params: {
+  accounts: IStudentFeeAccount[];
+  expenseBills: IExpenseBill[];
+  glAccounts: IChartOfAccount[];
+  journals: IJournalEntry[];
+  fixedAssets?: IFixedAssetItem[];
+  grants?: IGrantOrDonation[];
+  messLogs?: IMessDiningLog[];
+  transportRoutes?: ITransportRouteLedger[];
+}): IFinancialIntelligenceSummary {
+  const { accounts, glAccounts, journals, fixedAssets = [], grants = [], messLogs = [], transportRoutes = [] } = params;
+  const statements = computeFinancialStatements(glAccounts, journals);
+
+  const totalBilledMinor = accounts.reduce((s, a) => s + toMinorUnits(a.totalBilled), 0);
+  const totalCollectedMinor = accounts.reduce((s, a) => s + toMinorUnits(a.totalCollected), 0);
+  const totalOutstandingMinor = accounts.reduce((s, a) => s + toMinorUnits(a.totalOutstanding), 0);
+
+  const totalStudents = accounts.length;
+  const revRecognized = statements.incomeAndExpenditure.totalIncome;
+  const opExpense = statements.incomeAndExpenditure.totalExpense;
+  const surplus = statements.incomeAndExpenditure.netSurplus;
+
+  const messNet = computeMessAnalytics(messLogs).messSurplusOrDeficit;
+  const transportNet = computeTransportRouteProfitability(transportRoutes).netProfit;
+
+  const fixedAssetNBV = fromMinorUnits(
+    fixedAssets.filter((a) => a.status === 'ACTIVE').reduce((s, a) => s + toMinorUnits(a.netBookValue), 0)
+  );
+  const grantBalance = fromMinorUnits(
+    grants.filter((g) => g.isConditional && g.status === 'ACTIVE').reduce((s, g) => s + toMinorUnits(g.balanceAmount), 0)
+  );
+
+  // Conservative 90-day inflow projection: 70% of current open student receivables
+  const projected90 = fromMinorUnits(Math.round(totalOutstandingMinor * 0.7));
+
+  return {
+    totalStudents,
+    collectionRatePct: totalBilledMinor > 0 ? roundMoney((totalCollectedMinor / totalBilledMinor) * 100) : 0,
+    totalRevenueRecognized: revRecognized,
+    totalOperatingExpense: opExpense,
+    operatingSurplus: surplus,
+    surplusMarginPct: revRecognized > 0 ? roundMoney((surplus / revRecognized) * 100) : 0,
+    revenuePerStudent: totalStudents > 0 ? roundMoney(revRecognized / totalStudents) : 0,
+    costPerStudent: totalStudents > 0 ? roundMoney(opExpense / totalStudents) : 0,
+    liquidCashAndBank: statements.cashFlow.closingCashAndBank,
+    fixedAssetNetBookValue: fixedAssetNBV,
+    conditionalGrantLiability: grantBalance,
+    messNetContribution: messNet,
+    transportNetContribution: transportNet,
+    projected90DayCashInflow: projected90,
+  };
+}
+
+export function computeInventoryValuation(items: IInventoryItem[]): {
+  totalItems: number;
+  totalStockValue: number;
+  lowStockItemsCount: number;
+} {
+  let valMinor = 0;
+  let lowStock = 0;
+  for (const it of items) {
+    if (!it.active) continue;
+    valMinor += toMinorUnits(it.totalValue);
+    if (it.quantityOnHand <= it.reorderLevel) lowStock += 1;
+  }
+  return {
+    totalItems: items.filter((i) => i.active).length,
+    totalStockValue: fromMinorUnits(valMinor),
+    lowStockItemsCount: lowStock,
+  };
+}
+
+export function computeMultiCampusSummary(
+  accounts: IStudentFeeAccount[],
+  expenseBills: IExpenseBill[]
+): Array<{
+  campus: string;
+  studentsCount: number;
+  feeBilled: number;
+  feeCollected: number;
+  feeOutstanding: number;
+  expensesBooked: number;
+  netCashPosition: number;
+}> {
+  const map: Record<
+    string,
+    { students: number; billedM: number; collectedM: number; outM: number; expM: number }
+  > = {};
+
+  for (const a of accounts) {
+    const key = a.campusId || a.hostelBlockName || 'Main Campus';
+    if (!map[key]) map[key] = { students: 0, billedM: 0, collectedM: 0, outM: 0, expM: 0 };
+    map[key].students += 1;
+    map[key].billedM += toMinorUnits(a.totalBilled);
+    map[key].collectedM += toMinorUnits(a.totalCollected);
+    map[key].outM += toMinorUnits(a.totalOutstanding);
+  }
+
+  for (const b of expenseBills) {
+    if (b.status === 'REJECTED') continue;
+    const key = b.hostelBlockId || b.costCenter || 'Main Campus';
+    if (!map[key]) map[key] = { students: 0, billedM: 0, collectedM: 0, outM: 0, expM: 0 };
+    map[key].expM += toMinorUnits(b.netPayable);
+  }
+
+  return Object.entries(map)
+    .map(([campus, v]) => ({
+      campus,
+      studentsCount: v.students,
+      feeBilled: fromMinorUnits(v.billedM),
+      feeCollected: fromMinorUnits(v.collectedM),
+      feeOutstanding: fromMinorUnits(v.outM),
+      expensesBooked: fromMinorUnits(v.expM),
+      netCashPosition: fromMinorUnits(v.collectedM - v.expM),
+    }))
+    .sort((a, b) => b.feeCollected - a.feeCollected);
 }

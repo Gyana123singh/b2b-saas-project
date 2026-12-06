@@ -7,6 +7,7 @@ import {
   BarChart3,
   BookOpen,
   Briefcase,
+  Building2,
   CreditCard,
   FileSpreadsheet,
   Landmark,
@@ -38,6 +39,7 @@ export const FINANCE_NAV_LINKS = [
   { href: '/finance/accounts', label: 'Student Ledgers & Collect', icon: Users, badge: 'B/C' },
   { href: '/fees', label: 'Fee Plans & Invoices', icon: CreditCard, badge: 'B' },
   { href: '/finance/receivables', label: 'Receivables & Ageing', icon: TrendingUp, badge: 'E' },
+  { href: '/finance/residential', label: 'Hostel, Mess & Deposits', icon: Building2, badge: 'RC' },
   { href: '/finance/payables', label: 'Expenses, POs & Payroll', icon: Briefcase, badge: 'F/G/H' },
   { href: '/finance/transactions', label: 'Accounting, Recon & Reports', icon: Landmark, badge: 'D/I/J/K' },
 ];

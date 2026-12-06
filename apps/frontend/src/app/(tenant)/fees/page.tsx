@@ -18,6 +18,7 @@ import {
   roundMoney,
   validateInstallmentSchedule,
 } from '@businessos/shared';
+import { financeApi } from '@/lib/finance-api';
 import { useFinanceStore } from '@/store/finance-store';
 import { FinanceShell, useFinanceContext } from '@/components/finance/FinanceShell';
 import { FeeCollectionModal } from '@/components/finance/FeeCollectionModal';
@@ -142,26 +143,27 @@ export default function UnifiedFeesManagementPage() {
   const handleAddFeeHead = (e: React.FormEvent) => {
     e.preventDefault();
     if (!fhCode.trim() || !fhName.trim()) return;
-    upsertFeeHead(
-      {
-        code: fhCode.trim().toUpperCase(),
-        name: fhName.trim(),
-        category: fhCategory,
-        frequency: fhFreq,
-        defaultAmount: Number(fhAmt) || 0,
-        refundable: fhRefundable,
-        mandatory: false,
-        taxApplicable: Number(fhTaxPct) > 0,
-        taxRatePct: Number(fhTaxPct) || 0,
-        effectiveFrom: new Date().toISOString().slice(0, 10),
-        applicableClasses: ['1st Year', '2nd Year'],
-        applicableStreams: ['SCIENCE', 'COMMERCE', 'ARTS'],
-        applicableHostelTypes: ['ALL'],
-        glAccountId: fhCategory === 'DEPOSIT' ? 'gl-sec-dep' : fhCategory === 'MESS' ? 'gl-inc-mess' : fhCategory === 'RESIDENTIAL' ? 'gl-inc-hostel' : 'gl-inc-tuition',
-        active: true,
-      },
-      actorName
-    );
+    const headPayload = {
+      code: fhCode.trim().toUpperCase(),
+      name: fhName.trim(),
+      category: fhCategory,
+      frequency: fhFreq,
+      defaultAmount: Number(fhAmt) || 0,
+      refundable: fhRefundable,
+      mandatory: false,
+      taxApplicable: Number(fhTaxPct) > 0,
+      taxRatePct: Number(fhTaxPct) || 0,
+      effectiveFrom: new Date().toISOString().slice(0, 10),
+      applicableClasses: ['1st Year', '2nd Year'],
+      applicableStreams: ['SCIENCE', 'COMMERCE', 'ARTS'],
+      applicableHostelTypes: ['ALL'] as ('BOYS' | 'GIRLS' | 'DAY_SCHOLAR' | 'ALL')[],
+      glAccountId: fhCategory === 'DEPOSIT' ? 'gl-sec-dep' : fhCategory === 'MESS' ? 'gl-inc-mess' : fhCategory === 'RESIDENTIAL' ? 'gl-inc-hostel' : 'gl-inc-tuition',
+      active: true,
+    };
+    upsertFeeHead(headPayload, actorName);
+    if (financeApi.isConnected()) {
+      void financeApi.upsertFeeHead(headPayload).catch(() => {});
+    }
     setFhCode('');
     setFhName('');
     setFhFeedback('Saved Fee Head into institutional catalog.');
@@ -195,24 +197,28 @@ export default function UnifiedFeesManagementPage() {
       setFpFeedback({ ok: false, msg: check.error || 'Installment percentages must sum to 100%.' });
       return;
     }
-    const res = createFeePlan({
+    const planPayload = {
       code: fpCode.trim().toUpperCase(),
       name: fpName.trim() || `${fpStream} ${fpScholarType} Custom Plan`,
       academicYear: settings.academicYear,
-      status: 'ACTIVE',
+      status: 'ACTIVE' as const,
       currency,
       applicableStream: fpStream,
       applicableClassOrYear: 'ALL',
       scholarType: fpScholarType,
-      installmentFrequency: 'SEMESTER',
+      installmentFrequency: 'SEMESTER' as const,
       items,
       totalAnnualAmount: total,
       installments,
-      lateFineRule: { enabled: true, mode: 'FLAT', amount: 500, maxCap: 1500, graceDays: 10 },
+      lateFineRule: { enabled: true, mode: 'FLAT' as const, amount: 500, maxCap: 1500, graceDays: 10 },
       earlyPaymentDiscountPct: 2,
       effectiveFrom: new Date().toISOString().slice(0, 10),
       createdBy: actorName,
-    });
+    };
+    const res = createFeePlan(planPayload);
+    if (res.ok && financeApi.isConnected()) {
+      void financeApi.upsertFeePlan(planPayload).catch(() => {});
+    }
     if (!res.ok) {
       setFpFeedback({ ok: false, msg: res.error || 'Error creating fee plan' });
       return;
@@ -407,10 +413,15 @@ export default function UnifiedFeesManagementPage() {
                         </button>
                         {inv.paidAmount === 0 && inv.status !== 'CANCELLED' && (
                           <button
-                            onClick={() => cancelDraftOrUnpaidInvoice(inv.id, 'Administrative void', actorName)}
+                            onClick={() => {
+                              cancelDraftOrUnpaidInvoice(inv.id, 'Administrative void', actorName);
+                              if (financeApi.isConnected()) {
+                                void financeApi.cancelInvoiceCreditNote(inv.id, 'Administrative Credit Note Void').catch(() => {});
+                              }
+                            }}
                             className="px-2 py-1 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 text-[11px]"
                           >
-                            Void
+                            Void / CN
                           </button>
                         )}
                       </div>

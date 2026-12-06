@@ -127,6 +127,9 @@ export interface IFeeStructurePlan {
   applicableStream: 'SCIENCE' | 'COMMERCE' | 'ARTS' | 'ALL';
   applicableClassOrYear: string;
   applicableSection?: string;
+  campusId?: string;
+  batchName?: string;
+  semester?: string;
   scholarType: 'HOSTELLER' | 'DAY_SCHOLAR' | 'ALL';
   hostelBlockId?: string;
   roomType?: 'SINGLE' | 'DOUBLE' | 'TRIPLE' | 'DORMITORY' | 'ALL';
@@ -177,6 +180,11 @@ export interface IStudentFeeAccount {
   classOrYear: string;
   stream: string;
   section: string;
+  campusId?: string;
+  batchName?: string;
+  semester?: string;
+  studentCategory?: string;
+  admissionCategory?: string;
   parentName: string;
   parentPhone: string;
   parentEmail?: string;
@@ -377,11 +385,17 @@ export type ScholarshipType =
   | 'ACADEMIC_PERFORMANCE'
   | 'SPORTS'
   | 'GOVERNMENT'
+  | 'MINORITY'
+  | 'CATEGORY_BASED'
+  | 'INSTITUTIONAL'
+  | 'MANAGEMENT'
   | 'NEED_BASED'
   | 'FINANCIAL_HARDSHIP'
   | 'SIBLING_DISCOUNT'
   | 'STAFF_WARD'
   | 'TRUSTEE'
+  | 'FULL_WAIVER'
+  | 'PARTIAL_WAIVER'
   | 'SPECIAL'
   | 'MESS_REBATE';
 
@@ -794,6 +808,35 @@ export interface IPayrollRun {
 
 export type GLAccountType = 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
 
+export type PeriodStatus = 'OPEN' | 'SOFT_LOCKED' | 'CLOSED';
+
+export interface IFinancialYear {
+  id: string;
+  tenantId: string;
+  code: string; // e.g. FY2026-27
+  label: string; // e.g. FY 2026-27 (Apr 2026 - Mar 2027)
+  startDate: string; // YYYY-04-01
+  endDate: string; // YYYY-03-31
+  status: PeriodStatus;
+  isCurrent: boolean;
+  closedBy?: string;
+  closedAt?: string;
+}
+
+export interface IAccountingPeriod {
+  id: string;
+  tenantId: string;
+  financialYearId: string;
+  financialYearCode: string;
+  periodKey: string; // YYYY-MM
+  label: string; // Apr 2026
+  startDate: string;
+  endDate: string;
+  status: PeriodStatus;
+  lockedBy?: string;
+  lockedAt?: string;
+}
+
 export interface IChartOfAccount {
   id: string;
   tenantId: string;
@@ -801,9 +844,41 @@ export interface IChartOfAccount {
   name: string;
   type: GLAccountType;
   groupName: string;
+  parentAccountCode?: string;
+  normalBalance?: 'DEBIT' | 'CREDIT';
+  description?: string;
+  institutionScope?: 'ALL' | 'EDUCATION' | 'RESIDENTIAL_COLLEGE';
+  branchId?: string;
   systemManaged: boolean;
   openingBalance: number;
   active: boolean;
+}
+
+export interface IAccountRegisterEntry {
+  journalId: string;
+  date: string;
+  voucherNo: string;
+  voucherType: VoucherType;
+  particulars: string;
+  contraAccounts: string;
+  sourceModule: string;
+  debit: number;
+  credit: number;
+  runningBalance: number;
+  reversedByEntryId?: string;
+  reversalOfEntryId?: string;
+}
+
+export interface ICashFlowStatement {
+  operatingInflows: number;
+  operatingOutflows: number;
+  netOperatingCash: number;
+  investingNetCash: number;
+  financingNetCash: number;
+  openingCashAndBank: number;
+  netCashChange: number;
+  closingCashAndBank: number;
+  lines: { section: 'OPERATING' | 'INVESTING' | 'FINANCING'; label: string; amount: number }[];
 }
 
 export type VoucherType =
@@ -854,6 +929,11 @@ export interface IJournalEntry {
   totalCredit: number;
   postedBy: string;
   postedAt: string;
+  branchId?: string;
+  financialYear?: string;
+  postingDate?: string;
+  approvalStatus?: 'DRAFT' | 'APPROVED' | 'POSTED' | 'REVERSED';
+  reversalReason?: string;
   reversedByEntryId?: string;
   reversalOfEntryId?: string;
   locked: boolean;
@@ -1028,6 +1108,68 @@ export interface ITallyExportLog {
   voucherIdsHash: string;
 }
 
+export interface ICollectionFollowUp {
+  id: string;
+  tenantId: string;
+  studentId: string;
+  studentName: string;
+  rollNo: string;
+  channel: 'WHATSAPP' | 'SMS' | 'EMAIL' | 'CALL' | 'IN_PERSON';
+  contactedPerson: string;
+  notes: string;
+  followUpDate: string;
+  nextReminderDate?: string;
+  promisedDate?: string;
+  promisedAmount: number;
+  commitmentStatus: 'NONE' | 'OPEN' | 'KEPT' | 'BROKEN';
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface IFeeDispute {
+  id: string;
+  tenantId: string;
+  disputeNo: string;
+  studentId: string;
+  studentName: string;
+  rollNo: string;
+  invoiceId?: string;
+  invoiceNo?: string;
+  category: 'WRONG_FEE_HEAD' | 'DUPLICATE_CHARGE' | 'CONCESSION_PENDING' | 'HOSTEL_MESS_REBATE' | 'TRANSPORT_CHANGE' | 'OTHER';
+  disputedAmount: number;
+  adjustedAmount: number;
+  reason: string;
+  status: 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED_ADJUSTED' | 'REJECTED';
+  raisedBy: string;
+  raisedAt: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  resolutionNote?: string;
+}
+
+export interface IReceivableSegmentBreakdown {
+  segment: string;
+  studentsCount: number;
+  totalBilled: number;
+  totalCollected: number;
+  totalOutstanding: number;
+  overdueAmount: number;
+  collectionPct: number;
+}
+
+export interface IReceivableAnalyticsSummary {
+  totalBilled: number;
+  totalCollected: number;
+  collectionPct: number;
+  outstandingFees: number;
+  overdueFees: number;
+  collectionEfficiencyPct: number;
+  avgCollectionDelayDays: number;
+  byClass: IReceivableSegmentBreakdown[];
+  byStream: IReceivableSegmentBreakdown[];
+  byCampus: IReceivableSegmentBreakdown[];
+}
+
 export interface IDashboardViewPreference {
   hiddenWidgets: string[];
   widgetOrder: string[];
@@ -1101,6 +1243,9 @@ export const CollectPaymentSchema = z.object({
 export const CreateJournalEntrySchema = z.object({
   voucherType: z.enum(['RECEIPT', 'PAYMENT', 'CONTRA', 'JOURNAL', 'PURCHASE', 'SALES', 'DEBIT_NOTE', 'CREDIT_NOTE', 'OPENING_BALANCE']),
   entryDate: z.string().min(8),
+  postingDate: z.string().min(8).optional(),
+  financialYear: z.string().trim().optional(),
+  branchId: z.string().trim().optional(),
   narration: z.string().trim().min(3),
   lines: z
     .array(
@@ -1115,4 +1260,568 @@ export const CreateJournalEntrySchema = z.object({
       })
     )
     .min(2, 'Double-entry journal requires at least two lines'),
+});
+
+export const UpsertGLAccountSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().trim().min(2).max(20),
+  name: z.string().trim().min(2).max(120),
+  type: z.enum(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']),
+  groupName: z.string().trim().min(2).max(80),
+  parentAccountCode: z.string().trim().max(20).optional(),
+  normalBalance: z.enum(['DEBIT', 'CREDIT']).optional(),
+  description: z.string().trim().max(240).optional(),
+  institutionScope: z.enum(['ALL', 'EDUCATION', 'RESIDENTIAL_COLLEGE']).default('ALL'),
+  branchId: z.string().trim().optional(),
+  openingBalance: z.number().default(0),
+  active: z.boolean().default(true),
+});
+
+export const CreateFinancialYearSchema = z.object({
+  startYear: z.number().int().min(2000).max(2100),
+  makeCurrent: z.boolean().default(true),
+});
+
+export const UpdatePeriodStatusSchema = z.object({
+  status: z.enum(['OPEN', 'SOFT_LOCKED', 'CLOSED']),
+});
+
+export const ReverseJournalSchema = z.object({
+  reason: z.string().trim().min(3, 'Reversal reason is required').max(240),
+  reversalDate: z.string().min(8).optional(),
+});
+
+export const UpsertFeePlanSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().trim().min(2).max(40),
+  name: z.string().trim().min(2).max(120),
+  academicYear: z.string().trim().min(4).max(20),
+  applicableStream: z.enum(['SCIENCE', 'COMMERCE', 'ARTS', 'ALL']).default('ALL'),
+  applicableClassOrYear: z.string().trim().min(1).max(60),
+  applicableSection: z.string().trim().optional(),
+  campusId: z.string().trim().optional(),
+  batchName: z.string().trim().optional(),
+  semester: z.string().trim().optional(),
+  scholarType: z.enum(['HOSTELLER', 'DAY_SCHOLAR', 'ALL']).default('ALL'),
+  hostelBlockId: z.string().optional(),
+  studentCategory: z.string().optional(),
+  admissionCategory: z.string().optional(),
+  installmentFrequency: z.enum(['ONE_TIME', 'MONTHLY', 'QUARTERLY', 'SEMESTER', 'ANNUAL', 'AD_HOC']).default('ANNUAL'),
+  items: z
+    .array(
+      z.object({
+        feeHeadId: z.string().min(1),
+        feeHeadCode: z.string().min(1),
+        feeHeadName: z.string().min(1),
+        category: z.enum(['ACADEMIC', 'RESIDENTIAL', 'MESS', 'EXAMINATION', 'DEPOSIT', 'TRANSPORT', 'FINE', 'ADMISSION', 'OTHER']),
+        amount: z.number().min(0),
+        taxRatePct: z.number().min(0).max(28).default(0),
+        mandatory: z.boolean().default(true),
+        refundable: z.boolean().default(false),
+      })
+    )
+    .min(1, 'Fee plan requires at least one fee head item'),
+  installments: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        label: z.string().min(1),
+        sequence: z.number().int().positive(),
+        dueDate: z.string().min(8),
+        graceDays: z.number().int().min(0).default(0),
+        mode: z.enum(['PERCENT', 'FIXED']),
+        value: z.number().min(0),
+      })
+    )
+    .default([]),
+  lateFineRule: z
+    .object({
+      enabled: z.boolean().default(false),
+      mode: z.enum(['FLAT', 'PER_DAY']).default('PER_DAY'),
+      amount: z.number().min(0).default(0),
+      maxCap: z.number().min(0).default(0),
+      graceDays: z.number().int().min(0).default(0),
+    })
+    .default({ enabled: false, mode: 'PER_DAY', amount: 0, maxCap: 0, graceDays: 0 }),
+  earlyPaymentDiscountPct: z.number().min(0).max(100).default(0),
+  effectiveFrom: z.string().min(8).optional(),
+});
+
+export const IssueSingleInvoiceSchema = z.object({
+  studentId: z.string().min(1),
+  kind: z.enum(['STANDARD', 'BULK', 'SCHEDULED', 'RECURRING', 'AD_HOC', 'SUPPLEMENTARY']).default('AD_HOC'),
+  termLabel: z.string().trim().min(2).max(80),
+  issueDate: z.string().min(8).optional(),
+  dueDate: z.string().min(8),
+  notes: z.string().max(240).optional(),
+  items: z
+    .array(
+      z.object({
+        feeHeadId: z.string().min(1),
+        amount: z.number().positive(),
+        description: z.string().optional(),
+      })
+    )
+    .min(1, 'At least one invoice line item is required'),
+});
+
+export const CancelInvoiceCreditNoteSchema = z.object({
+  reason: z.string().trim().min(3, 'Credit note / cancellation reason is required').max(240),
+});
+
+export const UpsertScholarshipSchemeSchema = z.object({
+  id: z.string().optional(),
+  code: z.string().trim().min(2).max(30),
+  name: z.string().trim().min(2).max(120),
+  type: z.enum([
+    'MERIT',
+    'ACADEMIC_PERFORMANCE',
+    'SPORTS',
+    'GOVERNMENT',
+    'MINORITY',
+    'CATEGORY_BASED',
+    'INSTITUTIONAL',
+    'MANAGEMENT',
+    'NEED_BASED',
+    'FINANCIAL_HARDSHIP',
+    'SIBLING_DISCOUNT',
+    'STAFF_WARD',
+    'TRUSTEE',
+    'FULL_WAIVER',
+    'PARTIAL_WAIVER',
+    'SPECIAL',
+    'MESS_REBATE',
+  ]),
+  discountType: z.enum(['FIXED', 'PERCENT']),
+  value: z.number().positive(),
+  maxCapAmount: z.number().min(0).optional(),
+  applicableFeeHeadIds: z.array(z.string()).default([]),
+  recurrence: z.enum(['ONE_TIME', 'SEMESTER', 'ANNUAL']).default('ANNUAL'),
+  minPercentageEligibility: z.number().min(0).max(100).optional(),
+  maxRecipients: z.number().int().positive().optional(),
+  validFrom: z.string().min(8),
+  validTo: z.string().min(8),
+  requiresSupportingDoc: z.boolean().default(true),
+  active: z.boolean().default(true),
+});
+
+export const CreateConcessionRequestSchema = z.object({
+  studentId: z.string().min(1),
+  schemeId: z.string().optional(),
+  schemeName: z.string().trim().min(2).max(120),
+  type: UpsertScholarshipSchemeSchema.shape.type,
+  targetInvoiceId: z.string().optional(),
+  feeHeadId: z.string().optional(),
+  requestedAmount: z.number().positive(),
+  reason: z.string().trim().min(3).max(300),
+  evidenceDocName: z.string().optional(),
+});
+
+export const ReviewConcessionSchema = z.object({
+  approve: z.boolean(),
+  approvedAmount: z.number().min(0),
+  rejectionReason: z.string().max(240).optional(),
+});
+
+export const CancelReceiptSchema = z.object({
+  reason: z.string().trim().min(3, 'Receipt cancellation reason is required').max(240),
+});
+
+export const ChequeClearanceActionSchema = z.object({
+  action: z.enum(['CLEAR', 'BOUNCE']),
+  bouncePenalty: z.number().min(0).default(500),
+  reason: z.string().max(240).optional(),
+});
+
+export const CreateCollectionFollowUpSchema = z.object({
+  studentId: z.string().min(1),
+  channel: z.enum(['WHATSAPP', 'SMS', 'EMAIL', 'CALL', 'IN_PERSON']),
+  contactedPerson: z.string().trim().min(2).max(100),
+  notes: z.string().trim().min(2).max(400),
+  nextReminderDate: z.string().optional(),
+  promisedDate: z.string().optional(),
+  promisedAmount: z.number().min(0).default(0),
+});
+
+export const UpdateCommitmentStatusSchema = z.object({
+  commitmentStatus: z.enum(['NONE', 'OPEN', 'KEPT', 'BROKEN']),
+});
+
+export const CreateFeeDisputeSchema = z.object({
+  studentId: z.string().min(1),
+  invoiceId: z.string().optional(),
+  category: z.enum(['WRONG_FEE_HEAD', 'DUPLICATE_CHARGE', 'CONCESSION_PENDING', 'HOSTEL_MESS_REBATE', 'TRANSPORT_CHANGE', 'OTHER']),
+  disputedAmount: z.number().positive(),
+  reason: z.string().trim().min(3).max(300),
+});
+
+export const ResolveFeeDisputeSchema = z.object({
+  status: z.enum(['UNDER_REVIEW', 'RESOLVED_ADJUSTED', 'REJECTED']),
+  adjustedAmount: z.number().min(0).default(0),
+  resolutionNote: z.string().trim().min(2).max(300),
+});
+
+export const UpsertStudentFeeAccountSchema = z.object({
+  studentId: z.string().min(1),
+  admissionNo: z.string().trim().min(1),
+  rollNo: z.string().trim().min(1),
+  studentName: z.string().trim().min(2),
+  academicYear: z.string().trim().default('2026-27'),
+  classOrYear: z.string().trim().min(1),
+  stream: z.string().trim().default('GENERAL'),
+  section: z.string().trim().default('A'),
+  campusId: z.string().optional(),
+  batchName: z.string().optional(),
+  semester: z.string().optional(),
+  studentCategory: z.string().optional(),
+  admissionCategory: z.string().optional(),
+  parentName: z.string().trim().default('Parent/Guardian'),
+  parentPhone: z.string().trim().default(''),
+  parentEmail: z.string().optional(),
+  isHosteller: z.boolean().default(false),
+  assignedFeePlanId: z.string().optional(),
+  assignedFeePlanName: z.string().optional(),
+  totalDemand: z.number().min(0).default(0),
+});
+
+// ============================================================================
+// 9. RESIDENTIAL COLLEGE ACCOUNTING (HOSTEL, MESS, TRANSPORT, DEPOSITS)
+// ============================================================================
+
+export type HostelChargeType =
+  | 'HOSTEL_RENT'
+  | 'ELECTRICITY'
+  | 'WATER'
+  | 'LAUNDRY'
+  | 'MAINTENANCE'
+  | 'PENALTY'
+  | 'ROOM_TRANSFER_ADJUSTMENT';
+
+export interface IHostelBillingRecord {
+  id: string;
+  tenantId: string;
+  voucherNo: string;
+  studentId: string;
+  studentName: string;
+  rollNo: string;
+  hostelBlockName: string;
+  roomNumber: string;
+  chargeType: HostelChargeType;
+  billingMonth: string; // YYYY-MM
+  amount: number; // Negative allowed only for ROOM_TRANSFER_ADJUSTMENT credit
+  description: string;
+  billedDate: string;
+  journalEntryId?: string;
+  createdBy: string;
+}
+
+export interface IMessDiningLog {
+  id: string;
+  tenantId: string;
+  monthKey: string; // YYYY-MM
+  hostelBlockName: string;
+  activeHostellers: number;
+  mealsServed: number;
+  guestMealsCount: number;
+  guestMealRevenue: number;
+  messPlanBilledRevenue: number;
+  foodPurchaseCost: number;
+  wastageKg: number;
+  wastageCost: number;
+  notes?: string;
+  journalEntryId?: string;
+  recordedBy: string;
+  recordedAt: string;
+}
+
+export interface ITransportRouteLedger {
+  id: string;
+  tenantId: string;
+  routeCode: string;
+  routeName: string;
+  vehicleNumber: string;
+  driverName: string;
+  assignedStudents: number;
+  monthlyFeeCollected: number;
+  driverSalaryAllocated: number;
+  fuelExpense: number;
+  repairsAndMaintenance: number;
+  insuranceAndPermitCost: number;
+  vehicleDepreciation: number;
+  active: boolean;
+}
+
+export interface IDepositLedgerEntry {
+  id: string;
+  tenantId: string;
+  depositNo: string;
+  studentId: string;
+  studentName: string;
+  rollNo: string;
+  depositType: 'HOSTEL_CAUTION' | 'SECURITY' | 'MESS_CAUTION';
+  glAccountCode: '2010' | '2011';
+  receiptAmount: number;
+  damageRecoveryAmount: number;
+  forfeitedAmount: number;
+  refundedAmount: number;
+  balanceHeld: number;
+  status: 'HELD' | 'PARTIAL_REFUNDED' | 'SETTLED';
+  receivedDate: string;
+  settledDate?: string;
+  settlementNotes?: string;
+  journalEntryId?: string;
+}
+
+export const HostelChargeSchema = z.object({
+  studentId: z.string().min(1),
+  hostelBlockName: z.string().trim().min(1),
+  roomNumber: z.string().trim().min(1),
+  chargeType: z.enum(['HOSTEL_RENT', 'ELECTRICITY', 'WATER', 'LAUNDRY', 'MAINTENANCE', 'PENALTY', 'ROOM_TRANSFER_ADJUSTMENT']),
+  billingMonth: z.string().regex(/^\d{4}-\d{2}$/),
+  amount: z.number().refine((v) => v !== 0, 'Amount cannot be zero'),
+  description: z.string().trim().min(2).max(240),
+});
+
+export const MessDiningLogSchema = z.object({
+  monthKey: z.string().regex(/^\d{4}-\d{2}$/),
+  hostelBlockName: z.string().trim().min(1).default('All Hostels'),
+  activeHostellers: z.number().int().min(0),
+  mealsServed: z.number().int().min(0),
+  guestMealsCount: z.number().int().min(0).default(0),
+  guestMealRevenue: z.number().min(0).default(0),
+  messPlanBilledRevenue: z.number().min(0).default(0),
+  foodPurchaseCost: z.number().min(0),
+  wastageKg: z.number().min(0).default(0),
+  wastageCost: z.number().min(0).default(0),
+  notes: z.string().max(240).optional(),
+});
+
+export const UpsertTransportRouteSchema = z.object({
+  id: z.string().optional(),
+  routeCode: z.string().trim().min(2).max(30),
+  routeName: z.string().trim().min(2).max(120),
+  vehicleNumber: z.string().trim().min(2).max(30),
+  driverName: z.string().trim().min(2).max(80),
+  assignedStudents: z.number().int().min(0).default(0),
+  monthlyFeeCollected: z.number().min(0).default(0),
+  driverSalaryAllocated: z.number().min(0).default(0),
+  fuelExpense: z.number().min(0).default(0),
+  repairsAndMaintenance: z.number().min(0).default(0),
+  insuranceAndPermitCost: z.number().min(0).default(0),
+  vehicleDepreciation: z.number().min(0).default(0),
+  active: z.boolean().default(true),
+});
+
+export const RecordDepositSchema = z.object({
+  studentId: z.string().min(1),
+  depositType: z.enum(['HOSTEL_CAUTION', 'SECURITY', 'MESS_CAUTION']).default('HOSTEL_CAUTION'),
+  amount: z.number().positive(),
+  mode: z.enum(['CASH', 'UPI', 'NEFT', 'RTGS', 'IMPS', 'CARD', 'CHEQUE', 'BANK_TRANSFER']).default('UPI'),
+  referenceNo: z.string().trim().min(2).max(60),
+});
+
+export const SettleDepositSchema = z.object({
+  damageRecoveryAmount: z.number().min(0).default(0),
+  forfeitedAmount: z.number().min(0).default(0),
+  refundAmount: z.number().min(0).default(0),
+  settlementNotes: z.string().trim().min(2).max(240),
+});
+
+// ============================================================================
+// 10. GRANTS, DONATIONS, ENDOWMENTS, FIXED ASSETS & PAYABLES SCHEMAS
+// ============================================================================
+
+export type GrantFundType =
+  | 'DONATION'
+  | 'ENDOWMENT'
+  | 'GOVERNMENT_GRANT'
+  | 'RESEARCH_GRANT'
+  | 'CSR_FUND'
+  | 'ALUMNI_CONTRIBUTION';
+
+export interface IGrantOrDonation {
+  id: string;
+  tenantId: string;
+  referenceNo: string;
+  fundType: GrantFundType;
+  donorName: string;
+  purpose: string;
+  isConditional: boolean;
+  sanctionedAmount: number;
+  receivedAmount: number;
+  utilizedAmount: number;
+  balanceAmount: number;
+  receivedDate: string;
+  glAccountCode: string;
+  status: 'ACTIVE' | 'UTILIZED' | 'REFUNDABLE';
+  journalEntryId?: string;
+}
+
+export type FixedAssetCategory =
+  | 'FURNITURE'
+  | 'COMPUTERS'
+  | 'LAB_EQUIPMENT'
+  | 'LIBRARY_BOOKS'
+  | 'BUILDING'
+  | 'LAND'
+  | 'VEHICLE';
+
+export interface IFixedAssetItem {
+  id: string;
+  tenantId: string;
+  assetCode: string;
+  name: string;
+  category: FixedAssetCategory;
+  acquisitionDate: string;
+  cost: number;
+  salvageValue: number;
+  usefulLifeYears: number;
+  depreciationMethod: 'SLM' | 'WDV';
+  annualRatePct: number;
+  accumulatedDepreciation: number;
+  netBookValue: number;
+  glAssetCode: string;
+  location?: string;
+  status: 'ACTIVE' | 'DISPOSED';
+}
+
+export const CreateGrantDonationSchema = z.object({
+  fundType: z.enum(['DONATION', 'ENDOWMENT', 'GOVERNMENT_GRANT', 'RESEARCH_GRANT', 'CSR_FUND', 'ALUMNI_CONTRIBUTION']),
+  donorName: z.string().trim().min(2).max(120),
+  purpose: z.string().trim().min(2).max(240),
+  isConditional: z.boolean().default(false),
+  receivedAmount: z.number().positive(),
+  mode: z.enum(['BANK_TRANSFER', 'NEFT', 'RTGS', 'UPI', 'CHEQUE', 'CASH']).default('NEFT'),
+  receivedDate: z.string().min(8).optional(),
+});
+
+export const UtilizeGrantSchema = z.object({
+  amount: z.number().positive(),
+  utilizationNote: z.string().trim().min(2).max(240),
+});
+
+export const CreateFixedAssetSchema = z.object({
+  assetCode: z.string().trim().min(2).max(40),
+  name: z.string().trim().min(2).max(120),
+  category: z.enum(['FURNITURE', 'COMPUTERS', 'LAB_EQUIPMENT', 'LIBRARY_BOOKS', 'BUILDING', 'LAND', 'VEHICLE']),
+  acquisitionDate: z.string().min(8),
+  cost: z.number().positive(),
+  salvageValue: z.number().min(0).default(0),
+  usefulLifeYears: z.number().int().min(1).max(100).default(5),
+  depreciationMethod: z.enum(['SLM', 'WDV']).default('SLM'),
+  annualRatePct: z.number().min(0).max(100).default(15),
+  location: z.string().optional(),
+  paymentMode: z.enum(['BANK_TRANSFER', 'VENDOR_CREDIT']).default('BANK_TRANSFER'),
+});
+
+export const RunDepreciationSchema = z.object({
+  periodKey: z.string().regex(/^\d{4}-\d{2}$/),
+});
+
+export const UpsertVendorSchema = z.object({
+  id: z.string().optional(),
+  vendorCode: z.string().trim().min(2).max(30),
+  name: z.string().trim().min(2).max(120),
+  category: z.string().default('OTHER'),
+  contactPerson: z.string().trim().default('Accounts'),
+  phone: z.string().trim().default(''),
+  email: z.string().trim().default(''),
+  address: z.string().trim().default(''),
+  gstin: z.string().optional(),
+  pan: z.string().optional(),
+  tdsSection: z.string().optional(),
+  tdsRatePct: z.number().min(0).max(30).default(0),
+  creditDays: z.number().int().min(0).default(30),
+});
+
+export const CreateExpenseBillSchema = z.object({
+  title: z.string().trim().min(2).max(140),
+  category: z.string().min(2),
+  department: z.string().trim().default('Administration'),
+  costCenter: z.string().trim().default('MAIN'),
+  vendorId: z.string().optional(),
+  vendorName: z.string().trim().min(2),
+  vendorInvoiceNo: z.string().trim().min(1),
+  billDate: z.string().min(8).optional(),
+  dueDate: z.string().min(8),
+  grossAmount: z.number().positive(),
+  taxAmount: z.number().min(0).default(0),
+  tdsAmount: z.number().min(0).default(0),
+  budgetId: z.string().optional(),
+  description: z.string().default(''),
+  glExpenseCode: z.string().default('5401'),
+});
+
+export const PayExpenseBillSchema = z.object({
+  amount: z.number().positive(),
+  mode: z.enum(['NEFT', 'RTGS', 'IMPS', 'UPI', 'BANK_TRANSFER', 'CHEQUE', 'CASH']).default('NEFT'),
+  referenceNo: z.string().trim().min(2),
+});
+
+export interface IStatutoryTaxSummary {
+  fromDate?: string;
+  toDate?: string;
+  outputGst: number;
+  inputGst: number;
+  netGstPayable: number;
+  taxableInvoicesCount: number;
+  tdsDeductedPayable: number;
+  tdsBillsCount: number;
+  tdsByVendor: Array<{ vendorName: string; grossAmount: number; tdsAmount: number; billsCount: number }>;
+}
+
+export interface IFinancialIntelligenceSummary {
+  totalStudents: number;
+  collectionRatePct: number;
+  totalRevenueRecognized: number;
+  totalOperatingExpense: number;
+  operatingSurplus: number;
+  surplusMarginPct: number;
+  revenuePerStudent: number;
+  costPerStudent: number;
+  liquidCashAndBank: number;
+  fixedAssetNetBookValue: number;
+  conditionalGrantLiability: number;
+  messNetContribution: number;
+  transportNetContribution: number;
+  projected90DayCashInflow: number;
+}
+
+// ============================================================================
+// 11. STORES, INVENTORY & MULTI-CAMPUS CONSOLIDATION
+// ============================================================================
+
+export type InventoryCategory = 'MESS_PROVISIONS' | 'LAB_CONSUMABLES' | 'STATIONERY_BOOKS' | 'SPORTS_GEAR' | 'UNIFORMS' | 'MAINTENANCE_STORES';
+
+export interface IInventoryItem {
+  id: string;
+  tenantId: string;
+  itemCode: string;
+  name: string;
+  category: InventoryCategory;
+  unit: string;
+  quantityOnHand: number;
+  reorderLevel: number;
+  unitCost: number;
+  totalValue: number;
+  glExpenseCode: string;
+  active: boolean;
+}
+
+export const UpsertInventoryItemSchema = z.object({
+  itemCode: z.string().trim().min(2).max(40),
+  name: z.string().trim().min(2).max(120),
+  category: z.enum(['MESS_PROVISIONS', 'LAB_CONSUMABLES', 'STATIONERY_BOOKS', 'SPORTS_GEAR', 'UNIFORMS', 'MAINTENANCE_STORES']),
+  unit: z.string().trim().min(1).max(20).default('Units'),
+  quantityOnHand: z.number().min(0).default(0),
+  reorderLevel: z.number().min(0).default(10),
+  unitCost: z.number().min(0).default(0),
+});
+
+export const InventoryMovementSchema = z.object({
+  movementType: z.enum(['PURCHASE_IN', 'ISSUE_OUT', 'ADJUSTMENT']),
+  quantity: z.number().positive(),
+  unitCost: z.number().min(0).optional(),
+  department: z.string().trim().default('Campus Stores'),
+  notes: z.string().trim().min(2).max(240),
 });

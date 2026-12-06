@@ -36,6 +36,7 @@ import {
 } from '../../database/models/hrms.model';
 import { StaffProfileModel } from '../../database/models/staff-profile.model';
 import { OutboxService } from '../../messaging/rabbitmq/outbox.service';
+import { FinanceService } from '../finance/finance.service';
 import {
   HrmsAttendanceService,
   type HrmsActorContext,
@@ -793,6 +794,29 @@ export class HrmsPayrollService {
         notes,
       });
       await run.save({ session: session || undefined });
+
+      if (
+        targetStage === 'FINANCE_APPROVED' ||
+        targetStage === 'FINALIZED' ||
+        targetStage === 'DISBURSED' ||
+        targetStage === 'REVERSED'
+      ) {
+        const grossPay = Number(run.totalGross || 0);
+        const netPay = Number(run.totalNetPay || 0);
+        const deductionsTotal = Number(run.totalDeductions || Math.max(0, roundMoney(grossPay - netPay)));
+        await FinanceService.postPayrollGLFromHrms(
+          { tenantId: actor.tenantId, email: actor.email, role: actor.role },
+          {
+            runNo: run.runNo,
+            monthYear: run.monthYear,
+            grossPay,
+            netPay,
+            deductionsTotal,
+            stage: targetStage,
+            session,
+          }
+        );
+      }
 
       await AuditLogModel.create(
         [

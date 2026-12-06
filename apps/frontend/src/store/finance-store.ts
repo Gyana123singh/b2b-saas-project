@@ -6,6 +6,8 @@ import {
   buildBalancedJournalEntry,
   calculatePayrollLine,
   computeCashierShiftExpectedCash,
+  computeLateFineAmount,
+  computeMonthlyAssetDepreciation,
   CurrencyCode,
   evaluateNoDuesRefund,
   fromMinorUnits,
@@ -16,18 +18,28 @@ import {
   IBudgetAllocation,
   ICashierShift,
   IChartOfAccount,
+  ICollectionFollowUp,
   IConcessionOrScholarshipRequest,
   IDashboardViewPreference,
+  IDepositLedgerEntry,
   IExpenseBill,
+  IFeeDispute,
   IFeeHead,
   IFeeInvoice,
   IFeeInvoiceLineItem,
   IFeeStructurePlan,
   IFinanceAuditLog,
   IFinanceSettings,
+  IFixedAssetItem,
   IGoodsReceiptNote,
+  IGrantOrDonation,
+  IInventoryItem,
+  IHostelBillingRecord,
   IJournalEntry,
   IJournalLine,
+  ILateFineRule,
+  IMessDiningLog,
+  ITransportRouteLedger,
   IMakerCheckerRule,
   IndustryType,
   IPaymentTransaction,
@@ -45,9 +57,13 @@ import {
   IVendorAccount,
   NoDuesDepartment,
   PaymentMode,
+  PeriodStatus,
   roundMoney,
+  seedFinancialYearWithPeriods,
   toMinorUnits,
   validateInstallmentSchedule,
+  IAccountingPeriod,
+  IFinancialYear,
 } from '@businessos/shared';
 import { useWebCampusStore } from './campus-store';
 import { SEED_SUBSTITUTES, SEED_TEACHERS } from './timetable-seed';
@@ -89,6 +105,8 @@ export interface FinanceStoreState {
   // Core Subledgers & Accounting State (Tenant: Residential College INR Master Ledger)
   settings: IFinanceSettings;
   glAccounts: IChartOfAccount[];
+  financialYears: IFinancialYear[];
+  accountingPeriods: IAccountingPeriod[];
   feeHeads: IFeeHead[];
   feePlans: IFeeStructurePlan[];
   accounts: IStudentFeeAccount[];
@@ -114,6 +132,15 @@ export interface FinanceStoreState {
   cashierShifts: ICashierShift[];
   tallyExports: ITallyExportLog[];
   dunningLogs: IDunningLogEntry[];
+  collectionFollowUps: ICollectionFollowUp[];
+  feeDisputes: IFeeDispute[];
+  hostelCharges: IHostelBillingRecord[];
+  messDiningLogs: IMessDiningLog[];
+  transportRoutes: ITransportRouteLedger[];
+  depositLedgers: IDepositLedgerEntry[];
+  grantsAndDonations: IGrantOrDonation[];
+  fixedAssets: IFixedAssetItem[];
+  inventoryItems: IInventoryItem[];
   auditLogs: IFinanceAuditLog[];
   customReports: ICustomReportTemplate[];
   dashboardPreference: IDashboardViewPreference;
@@ -176,6 +203,75 @@ export interface FinanceStoreState {
   addStudentFinanceNote: (studentId: string, note: string, author: string) => void;
   overrideStudentFeeHold: (studentId: string, reason: string, actor: string, unlock: boolean) => void;
   sendDunningReminders: (studentIds: string[], channel: IDunningLogEntry['channel'], sentBy: string) => number;
+  addCollectionFollowUp: (input: {
+    studentId: string;
+    channel: ICollectionFollowUp['channel'];
+    contactedPerson: string;
+    notes: string;
+    nextReminderDate?: string;
+    promisedDate?: string;
+    promisedAmount: number;
+    actor: string;
+  }) => { ok: boolean; error?: string };
+  updateCommitmentStatus: (followUpId: string, commitmentStatus: ICollectionFollowUp['commitmentStatus']) => void;
+  createFeeDispute: (input: {
+    studentId: string;
+    invoiceId?: string;
+    category: IFeeDispute['category'];
+    disputedAmount: number;
+    reason: string;
+    actor: string;
+  }) => { ok: boolean; error?: string };
+  resolveFeeDispute: (
+    disputeId: string,
+    input: { status: 'UNDER_REVIEW' | 'RESOLVED_ADJUSTED' | 'REJECTED'; adjustedAmount: number; resolutionNote: string; actor: string }
+  ) => void;
+  assessOverdueLateFees: (asOfDate?: string, rule?: ILateFineRule, actor?: string) => { updatedCount: number; totalFineAssessed: number };
+  hydrateReceivablesFromBackend: (payload: { followUps?: ICollectionFollowUp[]; disputes?: IFeeDispute[]; accounts?: IStudentFeeAccount[]; invoices?: IFeeInvoice[]; payments?: IPaymentTransaction[] }) => void;
+
+  // Priority 3: Residential College (Hostel, Mess, Transport, Deposits)
+  recordHostelCharge: (input: {
+    studentId: string;
+    hostelBlockName: string;
+    roomNumber: string;
+    chargeType: IHostelBillingRecord['chargeType'];
+    billingMonth: string;
+    amount: number;
+    description: string;
+    actor: string;
+  }) => { ok: boolean; error?: string };
+  recordMessLog: (input: Omit<IMessDiningLog, 'id' | 'tenantId' | 'recordedBy' | 'recordedAt'> & { actor: string }) => void;
+  upsertTransportRoute: (input: Omit<ITransportRouteLedger, 'id' | 'tenantId'> & { id?: string }) => void;
+  recordCautionDeposit: (input: { studentId: string; depositType: IDepositLedgerEntry['depositType']; amount: number; actor: string }) => { ok: boolean; error?: string };
+  settleCautionDeposit: (
+    depositId: string,
+    input: { damageRecoveryAmount: number; forfeitedAmount: number; refundAmount: number; settlementNotes: string; actor: string }
+  ) => { ok: boolean; error?: string };
+  hydrateResidentialFromBackend: (payload: {
+    hostelCharges?: IHostelBillingRecord[];
+    messDiningLogs?: IMessDiningLog[];
+    transportRoutes?: ITransportRouteLedger[];
+    depositLedgers?: IDepositLedgerEntry[];
+  }) => void;
+
+  // Priority 4: Grants, Donations & Fixed Assets
+  recordGrantOrDonation: (input: {
+    fundType: IGrantOrDonation['fundType'];
+    donorName: string;
+    purpose: string;
+    isConditional: boolean;
+    receivedAmount: number;
+    actor: string;
+  }) => void;
+  utilizeConditionalGrant: (grantId: string, amount: number, note: string, actor: string) => { ok: boolean; error?: string };
+  registerFixedAsset: (input: Omit<IFixedAssetItem, 'id' | 'tenantId' | 'accumulatedDepreciation' | 'netBookValue' | 'glAssetCode' | 'status'>) => void;
+  runMonthlyDepreciation: (periodKey: string, actor: string) => { processedAssets: number; totalDepreciation: number };
+  hydrateGrantsAndAssetsFromBackend: (payload: { grants?: IGrantOrDonation[]; assets?: IFixedAssetItem[] }) => void;
+
+  // Priority 6: Stores & Inventory
+  upsertInventoryItem: (input: Omit<IInventoryItem, 'id' | 'tenantId' | 'totalValue' | 'glExpenseCode' | 'active'>) => void;
+  recordInventoryMovement: (itemId: string, movementType: 'PURCHASE_IN' | 'ISSUE_OUT' | 'ADJUSTMENT', quantity: number, actor: string) => { ok: boolean; error?: string };
+  hydrateInventoryFromBackend: (items: IInventoryItem[]) => void;
 
   // Scholarships, Concessions & Refunds
   upsertScholarshipScheme: (scheme: Omit<IScholarshipScheme, 'id' | 'tenantId' | 'utilizedCount'> & { id?: string }) => void;
@@ -259,6 +355,15 @@ export interface FinanceStoreState {
 
   // Double-Entry Accounting, Bank Recon, Shifts & Day Close
   upsertGLAccount: (acct: Omit<IChartOfAccount, 'id' | 'tenantId'> & { id?: string }) => void;
+  toggleGLAccountStatus: (accountId: string, active: boolean) => { ok: boolean; error?: string };
+  createFinancialYear: (startYear: number, makeCurrent?: boolean) => { ok: boolean; error?: string };
+  updateAccountingPeriodStatus: (periodId: string, status: PeriodStatus, actor: string) => { ok: boolean; error?: string };
+  hydrateAccountingFromBackend: (payload: {
+    glAccounts?: IChartOfAccount[];
+    journals?: IJournalEntry[];
+    financialYears?: IFinancialYear[];
+    accountingPeriods?: IAccountingPeriod[];
+  }) => void;
   postManualJournal: (input: { voucherType: IJournalEntry['voucherType']; entryDate: string; narration: string; lines: IJournalLine[]; postedBy: string }) => { ok: boolean; voucherNo?: string; error?: string };
   reverseJournalEntry: (journalId: string, reason: string, actor: string) => { ok: boolean; error?: string };
   addBankAccount: (acct: Omit<IBankAccount, 'id' | 'tenantId'>) => void;
@@ -301,6 +406,17 @@ function buildInitialRCData() {
 }
 
 const initialSeed = buildInitialRCData();
+const initialFYSeed = seedFinancialYearWithPeriods({
+  tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+  startYear: 2026,
+  isCurrent: true,
+});
+const INITIAL_FY: IFinancialYear = { ...initialFYSeed.financialYear, id: 'fy-2026-27' };
+const INITIAL_PERIODS: IAccountingPeriod[] = initialFYSeed.periods.map((p, idx) => ({
+  ...p,
+  id: `prd-2026-${idx + 1}`,
+  financialYearId: INITIAL_FY.id,
+}));
 
 const INITIAL_SCHOOL_ACCOUNTS: IStudentFeeAccount[] = [
   {
@@ -411,6 +527,8 @@ export const useFinanceStore = create<FinanceStoreState>()(
     (set, get) => ({
       settings: DEFAULT_RC_FINANCE_SETTINGS,
       glAccounts: SEED_GL_ACCOUNTS,
+      financialYears: [INITIAL_FY],
+      accountingPeriods: INITIAL_PERIODS,
       feeHeads: SEED_FEE_HEADS,
       feePlans: SEED_FEE_PLANS,
       accounts: initialSeed.accounts,
@@ -436,6 +554,133 @@ export const useFinanceStore = create<FinanceStoreState>()(
       cashierShifts: initialSeed.cashierShifts,
       tallyExports: [],
       dunningLogs: [],
+      collectionFollowUps: [],
+      feeDisputes: [],
+      hostelCharges: [],
+      messDiningLogs: [
+        {
+          id: 'mes-seed-1',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          monthKey: '2026-11',
+          hostelBlockName: 'All Hostels',
+          activeHostellers: 340,
+          mealsServed: 38200,
+          guestMealsCount: 120,
+          guestMealRevenue: 14400,
+          messPlanBilledRevenue: 1190000,
+          foodPurchaseCost: 942000,
+          wastageKg: 145,
+          wastageCost: 17400,
+          notes: 'Monthly residential kitchen procurement & meal count',
+          recordedBy: 'Mess Superintendent',
+          recordedAt: '2026-11-30',
+        },
+      ],
+      transportRoutes: [
+        {
+          id: 'trn-seed-1',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          routeCode: 'RT-01',
+          routeName: 'City Center – Campus Express',
+          vehicleNumber: 'OD-02-AB-4410',
+          driverName: 'Ramesh Nayak',
+          assignedStudents: 48,
+          monthlyFeeCollected: 120000,
+          driverSalaryAllocated: 24000,
+          fuelExpense: 36000,
+          repairsAndMaintenance: 6500,
+          insuranceAndPermitCost: 4500,
+          vehicleDepreciation: 12000,
+          active: true,
+        },
+      ],
+      depositLedgers: [],
+      grantsAndDonations: [
+        {
+          id: 'gr-seed-1',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          referenceNo: 'GRN-RC-2026-01',
+          fundType: 'GOVERNMENT_GRANT',
+          donorName: 'State Higher Education Science Modernization Grant',
+          purpose: 'AI & Physics Laboratory Equipment Upgrade',
+          isConditional: true,
+          sanctionedAmount: 1500000,
+          receivedAmount: 1500000,
+          utilizedAmount: 350000,
+          balanceAmount: 1150000,
+          receivedDate: '2026-07-15',
+          glAccountCode: '2400',
+          status: 'ACTIVE',
+        },
+      ],
+      fixedAssets: [
+        {
+          id: 'fa-seed-1',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          assetCode: 'FA-IT-001',
+          name: 'Computer Lab Workstations (40 Units)',
+          category: 'COMPUTERS',
+          acquisitionDate: '2026-04-15',
+          cost: 2400000,
+          salvageValue: 120000,
+          usefulLifeYears: 4,
+          depreciationMethod: 'SLM',
+          annualRatePct: 25,
+          accumulatedDepreciation: 285000,
+          netBookValue: 2115000,
+          glAssetCode: '1502',
+          location: 'Academic Block — Lab 2',
+          status: 'ACTIVE',
+        },
+        {
+          id: 'fa-seed-2',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          assetCode: 'FA-VEH-001',
+          name: 'Campus Shuttle Bus (OD-02-AB-4410)',
+          category: 'VEHICLE',
+          acquisitionDate: '2025-06-01',
+          cost: 2800000,
+          salvageValue: 280000,
+          usefulLifeYears: 8,
+          depreciationMethod: 'WDV',
+          annualRatePct: 15,
+          accumulatedDepreciation: 420000,
+          netBookValue: 2380000,
+          glAssetCode: '1507',
+          location: 'Transport Bay #1',
+          status: 'ACTIVE',
+        },
+      ],
+      inventoryItems: [
+        {
+          id: 'inv-seed-1',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          itemCode: 'STR-MESS-01',
+          name: 'Basmati Rice & Dal Dry Rations',
+          category: 'MESS_PROVISIONS',
+          unit: 'Kg',
+          quantityOnHand: 420,
+          reorderLevel: 150,
+          unitCost: 85,
+          totalValue: 35700,
+          glExpenseCode: '5202',
+          active: true,
+        },
+        {
+          id: 'inv-seed-2',
+          tenantId: DEFAULT_RC_FINANCE_SETTINGS.tenantId,
+          itemCode: 'STR-LAB-01',
+          name: 'Chemistry Lab Reagents & Glassware',
+          category: 'LAB_CONSUMABLES',
+          unit: 'Packs',
+          quantityOnHand: 18,
+          reorderLevel: 20,
+          unitCost: 1200,
+          totalValue: 21600,
+          glExpenseCode: '5301',
+          active: true,
+        },
+      ],
       auditLogs: initialSeed.auditLogs,
       customReports: [
         { id: 'cr-1', name: 'Monthly Hostel & Mess Collection Summary', source: 'FEES', columns: ['ReceiptNo', 'Student', 'HostelBlock', 'Mode', 'Amount'], createdBy: 'College Bursar', createdAt: '2026-11-01' },
@@ -1797,6 +2042,441 @@ export const useFinanceStore = create<FinanceStoreState>()(
         return logs.length;
       },
 
+      addCollectionFollowUp: (input) => {
+        const st = get();
+        const acc = st.accounts.find((a) => a.studentId === input.studentId);
+        if (!acc) return { ok: false, error: 'Student fee account not found.' };
+        const today = todayStr();
+        const item: ICollectionFollowUp = {
+          id: `flw-${Date.now()}`,
+          tenantId: st.settings.tenantId,
+          studentId: acc.studentId,
+          studentName: acc.studentName,
+          rollNo: acc.rollNo,
+          channel: input.channel,
+          contactedPerson: input.contactedPerson,
+          notes: input.notes,
+          followUpDate: today,
+          nextReminderDate: input.nextReminderDate,
+          promisedDate: input.promisedDate,
+          promisedAmount: roundMoney(input.promisedAmount || 0),
+          commitmentStatus: input.promisedDate && input.promisedAmount > 0 ? 'OPEN' : 'NONE',
+          createdBy: input.actor,
+          createdAt: nowIso().slice(0, 10),
+        };
+        set({
+          collectionFollowUps: [item, ...st.collectionFollowUps],
+          auditLogs: [
+            { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor: input.actor, actorRole: 'RC_ACCOUNTANT', module: 'RECEIVABLES', action: 'COLLECTION_FOLLOWUP', targetId: item.id, details: `${input.channel} follow-up for ${acc.rollNo}` },
+            ...st.auditLogs,
+          ],
+        });
+        return { ok: true };
+      },
+
+      updateCommitmentStatus: (followUpId, commitmentStatus) =>
+        set((s) => ({
+          collectionFollowUps: s.collectionFollowUps.map((f) => (f.id === followUpId ? { ...f, commitmentStatus } : f)),
+        })),
+
+      createFeeDispute: (input) => {
+        const st = get();
+        const acc = st.accounts.find((a) => a.studentId === input.studentId);
+        if (!acc) return { ok: false, error: 'Student fee account not found.' };
+        const inv = input.invoiceId ? st.invoices.find((i) => i.id === input.invoiceId) : undefined;
+        const item: IFeeDispute = {
+          id: `dsp-${Date.now()}`,
+          tenantId: st.settings.tenantId,
+          disputeNo: `DSP-${Date.now().toString().slice(-6)}`,
+          studentId: acc.studentId,
+          studentName: acc.studentName,
+          rollNo: acc.rollNo,
+          invoiceId: inv?.id,
+          invoiceNo: inv?.invoiceNo,
+          category: input.category,
+          disputedAmount: roundMoney(input.disputedAmount),
+          adjustedAmount: 0,
+          reason: input.reason,
+          status: 'OPEN',
+          raisedBy: input.actor,
+          raisedAt: todayStr(),
+        };
+        set({
+          feeDisputes: [item, ...st.feeDisputes],
+          auditLogs: [
+            { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor: input.actor, actorRole: 'RC_ACCOUNTANT', module: 'RECEIVABLES', action: 'FEE_DISPUTE_RAISED', targetId: item.id, details: `${item.disputeNo} (${acc.rollNo})` },
+            ...st.auditLogs,
+          ],
+        });
+        return { ok: true };
+      },
+
+      resolveFeeDispute: (disputeId, input) =>
+        set((s) => ({
+          feeDisputes: s.feeDisputes.map((d) =>
+            d.id === disputeId
+              ? {
+                  ...d,
+                  status: input.status,
+                  adjustedAmount: roundMoney(input.adjustedAmount || 0),
+                  resolvedBy: input.actor,
+                  resolvedAt: todayStr(),
+                  resolutionNote: input.resolutionNote,
+                }
+              : d
+          ),
+        })),
+
+      assessOverdueLateFees: (asOfDate, rule, actor = 'Finance System') => {
+        const st = get();
+        const refDate = asOfDate || todayStr();
+        const fineRule: ILateFineRule = rule || { enabled: true, mode: 'PER_DAY', amount: 25, maxCap: 1500, graceDays: 5 };
+        if (!fineRule.enabled) return { updatedCount: 0, totalFineAssessed: 0 };
+
+        let updatedCount = 0;
+        let totalFineMinor = 0;
+        const deltaByStudentMinor: Record<string, number> = {};
+        const nextInvoices = st.invoices.map((inv) => {
+          if (inv.status === 'CANCELLED' || inv.status === 'PAID' || inv.dueDate >= refDate || inv.balanceAmount <= 0) {
+            return inv;
+          }
+          const calc = computeLateFineAmount({ balanceAmount: inv.balanceAmount, dueDate: inv.dueDate, asOfDate: refDate, rule: fineRule });
+          const deltaMinor = toMinorUnits(calc.fineAmount) - toMinorUnits(inv.lateFineAmount || 0);
+          if (deltaMinor <= 0) {
+            return calc.overdueDays > 0 && inv.status !== 'OVERDUE' ? { ...inv, status: 'OVERDUE' as const } : inv;
+          }
+          updatedCount += 1;
+          totalFineMinor += deltaMinor;
+          deltaByStudentMinor[inv.studentId] = (deltaByStudentMinor[inv.studentId] || 0) + deltaMinor;
+          return {
+            ...inv,
+            lateFineAmount: fromMinorUnits(toMinorUnits(inv.lateFineAmount || 0) + deltaMinor),
+            totalAmount: fromMinorUnits(toMinorUnits(inv.totalAmount) + deltaMinor),
+            balanceAmount: fromMinorUnits(toMinorUnits(inv.balanceAmount) + deltaMinor),
+            status: 'OVERDUE' as const,
+            versionLock: inv.versionLock + 1,
+          };
+        });
+
+        if (updatedCount > 0) {
+          const nextAccounts = st.accounts.map((acc) => {
+            const dMinor = deltaByStudentMinor[acc.studentId] || 0;
+            if (dMinor <= 0) return acc;
+            const dAmt = fromMinorUnits(dMinor);
+            return {
+              ...acc,
+              totalBilled: fromMinorUnits(toMinorUnits(acc.totalBilled) + dMinor),
+              totalOutstanding: fromMinorUnits(toMinorUnits(acc.totalOutstanding) + dMinor),
+              overdueAmount: fromMinorUnits(toMinorUnits(acc.overdueAmount) + dMinor),
+              status: 'OVERDUE' as const,
+              versionLock: acc.versionLock + 1,
+            };
+          });
+          set({
+            invoices: nextInvoices,
+            accounts: nextAccounts,
+            auditLogs: [
+              { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor, actorRole: 'RC_ACCOUNTANT', module: 'INVOICING', action: 'LATE_FEE_ASSESSED', targetId: refDate, details: `Assessed ₹${fromMinorUnits(totalFineMinor)} late fine across ${updatedCount} overdue invoices.` },
+              ...st.auditLogs,
+            ],
+          });
+        }
+        return { updatedCount, totalFineAssessed: fromMinorUnits(totalFineMinor) };
+      },
+
+      hydrateReceivablesFromBackend: (payload) =>
+        set((s) => ({
+          collectionFollowUps: payload.followUps ?? s.collectionFollowUps,
+          feeDisputes: payload.disputes ?? s.feeDisputes,
+          accounts: payload.accounts && payload.accounts.length > 0 ? payload.accounts : s.accounts,
+          invoices: payload.invoices && payload.invoices.length > 0 ? payload.invoices : s.invoices,
+          payments: payload.payments && payload.payments.length > 0 ? payload.payments : s.payments,
+        })),
+
+      recordHostelCharge: (input) => {
+        const st = get();
+        const acc = st.accounts.find((a) => a.studentId === input.studentId);
+        if (!acc) return { ok: false, error: 'Student account not found.' };
+        const rec: IHostelBillingRecord = {
+          id: `hst-${Date.now()}`,
+          tenantId: st.settings.tenantId,
+          voucherNo: `HST-${st.settings.voucherPrefix}-${st.settings.voucherSequence + 1}`,
+          studentId: acc.studentId,
+          studentName: acc.studentName,
+          rollNo: acc.rollNo,
+          hostelBlockName: input.hostelBlockName,
+          roomNumber: input.roomNumber,
+          chargeType: input.chargeType,
+          billingMonth: input.billingMonth,
+          amount: roundMoney(input.amount),
+          description: input.description,
+          billedDate: todayStr(),
+          createdBy: input.actor,
+        };
+        const nextOut = Math.max(0, fromMinorUnits(toMinorUnits(acc.totalOutstanding) + toMinorUnits(input.amount)));
+        set({
+          hostelCharges: [rec, ...st.hostelCharges],
+          accounts: st.accounts.map((a) =>
+            a.studentId === acc.studentId
+              ? { ...a, totalBilled: roundMoney(a.totalBilled + input.amount), totalOutstanding: nextOut, status: nextOut === 0 ? 'PAID' : 'PARTIAL' }
+              : a
+          ),
+          settings: { ...st.settings, voucherSequence: st.settings.voucherSequence + 1 },
+        });
+        return { ok: true };
+      },
+
+      recordMessLog: (input) =>
+        set((s) => ({
+          messDiningLogs: [
+            {
+              id: `mes-${Date.now()}`,
+              tenantId: s.settings.tenantId,
+              monthKey: input.monthKey,
+              hostelBlockName: input.hostelBlockName,
+              activeHostellers: input.activeHostellers,
+              mealsServed: input.mealsServed,
+              guestMealsCount: input.guestMealsCount,
+              guestMealRevenue: input.guestMealRevenue,
+              messPlanBilledRevenue: input.messPlanBilledRevenue,
+              foodPurchaseCost: input.foodPurchaseCost,
+              wastageKg: input.wastageKg,
+              wastageCost: input.wastageCost,
+              notes: input.notes,
+              recordedBy: input.actor,
+              recordedAt: todayStr(),
+            },
+            ...s.messDiningLogs,
+          ],
+        })),
+
+      upsertTransportRoute: (input) =>
+        set((s) => {
+          const id = input.id || `trn-${Date.now()}`;
+          const exists = s.transportRoutes.some((r) => r.id === id || r.routeCode === input.routeCode);
+          const full: ITransportRouteLedger = { ...input, id, tenantId: s.settings.tenantId };
+          return {
+            transportRoutes: exists
+              ? s.transportRoutes.map((r) => (r.id === id || r.routeCode === input.routeCode ? full : r))
+              : [full, ...s.transportRoutes],
+          };
+        }),
+
+      recordCautionDeposit: (input) => {
+        const st = get();
+        const acc = st.accounts.find((a) => a.studentId === input.studentId);
+        if (!acc) return { ok: false, error: 'Student account not found.' };
+        const glCode: '2010' | '2011' = input.depositType === 'SECURITY' ? '2010' : '2011';
+        const dep: IDepositLedgerEntry = {
+          id: `dep-${Date.now()}`,
+          tenantId: st.settings.tenantId,
+          depositNo: `DEP-${st.settings.receiptPrefix}-${st.settings.receiptSequence + 1}`,
+          studentId: acc.studentId,
+          studentName: acc.studentName,
+          rollNo: acc.rollNo,
+          depositType: input.depositType,
+          glAccountCode: glCode,
+          receiptAmount: roundMoney(input.amount),
+          damageRecoveryAmount: 0,
+          forfeitedAmount: 0,
+          refundedAmount: 0,
+          balanceHeld: roundMoney(input.amount),
+          status: 'HELD',
+          receivedDate: todayStr(),
+        };
+        set({
+          depositLedgers: [dep, ...st.depositLedgers],
+          accounts: st.accounts.map((a) =>
+            a.studentId === acc.studentId ? { ...a, securityDepositHeld: roundMoney(a.securityDepositHeld + input.amount) } : a
+          ),
+          settings: { ...st.settings, receiptSequence: st.settings.receiptSequence + 1 },
+        });
+        return { ok: true };
+      },
+
+      settleCautionDeposit: (depositId, input) => {
+        const st = get();
+        const dep = st.depositLedgers.find((d) => d.id === depositId);
+        if (!dep) return { ok: false, error: 'Deposit not found.' };
+        const settledMinor = toMinorUnits(input.damageRecoveryAmount) + toMinorUnits(input.forfeitedAmount) + toMinorUnits(input.refundAmount);
+        if (settledMinor <= 0 || settledMinor > toMinorUnits(dep.balanceHeld)) {
+          return { ok: false, error: 'Settlement total must be > 0 and <= held balance.' };
+        }
+        const nextBal = fromMinorUnits(toMinorUnits(dep.balanceHeld) - settledMinor);
+        set({
+          depositLedgers: st.depositLedgers.map((d) =>
+            d.id === depositId
+              ? {
+                  ...d,
+                  damageRecoveryAmount: roundMoney(d.damageRecoveryAmount + input.damageRecoveryAmount),
+                  forfeitedAmount: roundMoney(d.forfeitedAmount + input.forfeitedAmount),
+                  refundedAmount: roundMoney(d.refundedAmount + input.refundAmount),
+                  balanceHeld: nextBal,
+                  status: nextBal === 0 ? 'SETTLED' : 'PARTIAL_REFUNDED',
+                  settledDate: todayStr(),
+                  settlementNotes: input.settlementNotes,
+                }
+              : d
+          ),
+        });
+        return { ok: true };
+      },
+
+      hydrateResidentialFromBackend: (payload) =>
+        set((s) => ({
+          hostelCharges: payload.hostelCharges ?? s.hostelCharges,
+          messDiningLogs: payload.messDiningLogs && payload.messDiningLogs.length > 0 ? payload.messDiningLogs : s.messDiningLogs,
+          transportRoutes: payload.transportRoutes && payload.transportRoutes.length > 0 ? payload.transportRoutes : s.transportRoutes,
+          depositLedgers: payload.depositLedgers ?? s.depositLedgers,
+        })),
+
+      recordGrantOrDonation: (input) =>
+        set((s) => {
+          const amt = roundMoney(input.receivedAmount);
+          const glCode = input.isConditional ? '2400' : input.fundType === 'ENDOWMENT' ? '3010' : input.fundType === 'GOVERNMENT_GRANT' || input.fundType === 'RESEARCH_GRANT' ? '4103' : '4102';
+          const item: IGrantOrDonation = {
+            id: `gr-${Date.now()}`,
+            tenantId: s.settings.tenantId,
+            referenceNo: `GRN-${s.settings.receiptPrefix}-${s.settings.receiptSequence + 1}`,
+            fundType: input.fundType,
+            donorName: input.donorName,
+            purpose: input.purpose,
+            isConditional: input.isConditional,
+            sanctionedAmount: amt,
+            receivedAmount: amt,
+            utilizedAmount: input.isConditional ? 0 : amt,
+            balanceAmount: input.isConditional ? amt : 0,
+            receivedDate: todayStr(),
+            glAccountCode: glCode,
+            status: input.isConditional ? 'ACTIVE' : 'UTILIZED',
+          };
+          return {
+            grantsAndDonations: [item, ...s.grantsAndDonations],
+            settings: { ...s.settings, receiptSequence: s.settings.receiptSequence + 1 },
+          };
+        }),
+
+      utilizeConditionalGrant: (grantId, amount, note, actor) => {
+        const st = get();
+        const grant = st.grantsAndDonations.find((g) => g.id === grantId);
+        if (!grant) return { ok: false, error: 'Grant not found.' };
+        const amtMinor = toMinorUnits(amount);
+        if (amtMinor <= 0 || amtMinor > toMinorUnits(grant.balanceAmount)) {
+          return { ok: false, error: 'Utilization amount exceeds remaining grant balance.' };
+        }
+        const nextBal = fromMinorUnits(toMinorUnits(grant.balanceAmount) - amtMinor);
+        set({
+          grantsAndDonations: st.grantsAndDonations.map((g) =>
+            g.id === grantId
+              ? { ...g, utilizedAmount: roundMoney(g.utilizedAmount + amount), balanceAmount: nextBal, status: nextBal === 0 ? 'UTILIZED' : 'ACTIVE' }
+              : g
+          ),
+          auditLogs: [
+            { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor, actorRole: 'RC_ACCOUNTANT', module: 'GRANTS', action: 'GRANT_UTILIZED', targetId: grantId, details: `${grant.referenceNo}: ${note}` },
+            ...st.auditLogs,
+          ],
+        });
+        return { ok: true };
+      },
+
+      registerFixedAsset: (input) =>
+        set((s) => {
+          const glByCat: Record<string, string> = {
+            FURNITURE: '1501',
+            COMPUTERS: '1502',
+            LAB_EQUIPMENT: '1503',
+            LIBRARY_BOOKS: '1504',
+            BUILDING: '1505',
+            LAND: '1506',
+            VEHICLE: '1507',
+          };
+          const item: IFixedAssetItem = {
+            ...input,
+            id: `fa-${Date.now()}`,
+            tenantId: s.settings.tenantId,
+            cost: roundMoney(input.cost),
+            salvageValue: roundMoney(input.salvageValue),
+            accumulatedDepreciation: 0,
+            netBookValue: roundMoney(input.cost),
+            glAssetCode: glByCat[input.category] || '1501',
+            status: 'ACTIVE',
+          };
+          return { fixedAssets: [item, ...s.fixedAssets] };
+        }),
+
+      runMonthlyDepreciation: (periodKey, actor) => {
+        const st = get();
+        let processedAssets = 0;
+        let totalDeprMinor = 0;
+        const nextAssets = st.fixedAssets.map((a) => {
+          const depr = computeMonthlyAssetDepreciation(a);
+          if (depr <= 0) return a;
+          processedAssets += 1;
+          const dMinor = toMinorUnits(depr);
+          totalDeprMinor += dMinor;
+          const nextAccum = fromMinorUnits(toMinorUnits(a.accumulatedDepreciation) + dMinor);
+          const nextNbv = Math.max(0, fromMinorUnits(toMinorUnits(a.cost) - toMinorUnits(nextAccum)));
+          return { ...a, accumulatedDepreciation: nextAccum, netBookValue: nextNbv };
+        });
+        if (processedAssets > 0) {
+          set({
+            fixedAssets: nextAssets,
+            auditLogs: [
+              { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor, actorRole: 'RC_ACCOUNTANT', module: 'FIXED_ASSETS', action: 'DEPRECIATION_RUN', targetId: periodKey, details: `Depreciated ${processedAssets} assets totaling ₹${fromMinorUnits(totalDeprMinor)}.` },
+              ...st.auditLogs,
+            ],
+          });
+        }
+        return { processedAssets, totalDepreciation: fromMinorUnits(totalDeprMinor) };
+      },
+
+      hydrateGrantsAndAssetsFromBackend: (payload) =>
+        set((s) => ({
+          grantsAndDonations: payload.grants && payload.grants.length > 0 ? payload.grants : s.grantsAndDonations,
+          fixedAssets: payload.assets && payload.assets.length > 0 ? payload.assets : s.fixedAssets,
+        })),
+
+      upsertInventoryItem: (input) =>
+        set((s) => {
+          const glExpenseCode = input.category === 'MESS_PROVISIONS' ? '5202' : input.category === 'MAINTENANCE_STORES' ? '5103' : '5301';
+          const existing = s.inventoryItems.find((i) => i.itemCode === input.itemCode);
+          const full: IInventoryItem = {
+            ...input,
+            id: existing?.id || `inv-${Date.now()}`,
+            tenantId: s.settings.tenantId,
+            glExpenseCode,
+            totalValue: roundMoney(input.quantityOnHand * input.unitCost),
+            active: true,
+          };
+          return {
+            inventoryItems: existing
+              ? s.inventoryItems.map((i) => (i.itemCode === input.itemCode ? full : i))
+              : [full, ...s.inventoryItems],
+          };
+        }),
+
+      recordInventoryMovement: (itemId, movementType, quantity, actor) => {
+        const st = get();
+        const item = st.inventoryItems.find((i) => i.id === itemId);
+        if (!item) return { ok: false, error: 'Inventory item not found.' };
+        if (quantity <= 0) return { ok: false, error: 'Quantity must be positive.' };
+        const nextQty = movementType === 'PURCHASE_IN' ? item.quantityOnHand + quantity : item.quantityOnHand - quantity;
+        if (nextQty < 0) return { ok: false, error: `Insufficient stock (${item.quantityOnHand} ${item.unit} available).` };
+        set({
+          inventoryItems: st.inventoryItems.map((i) =>
+            i.id === itemId ? { ...i, quantityOnHand: nextQty, totalValue: roundMoney(nextQty * i.unitCost) } : i
+          ),
+          auditLogs: [
+            { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor, actorRole: 'RC_ACCOUNTANT', module: 'INVENTORY', action: `STOCK_${movementType}`, targetId: itemId, details: `${item.itemCode}: ${quantity} ${item.unit}` },
+            ...st.auditLogs,
+          ],
+        });
+        return { ok: true };
+      },
+
+      hydrateInventoryFromBackend: (items) =>
+        set((s) => ({ inventoryItems: items.length > 0 ? items : s.inventoryItems })),
+
       // =========================================================================
       // SCHOLARSHIPS, CONCESSIONS & REFUNDS / NO-DUES
       // =========================================================================
@@ -2546,15 +3226,105 @@ export const useFinanceStore = create<FinanceStoreState>()(
       // =========================================================================
       upsertGLAccount: (acct) =>
         set((s) => {
-          const id = acct.id || `gl-${Date.now()}`;
+          const existingById = acct.id ? s.glAccounts.find((a) => a.id === acct.id) : undefined;
+          const existingByCode = s.glAccounts.find((a) => a.code === acct.code);
+          const id = existingById?.id || existingByCode?.id || acct.id || `gl-${Date.now()}`;
           const exists = s.glAccounts.some((a) => a.id === id);
-          const full: IChartOfAccount = { ...acct, id, tenantId: s.settings.tenantId };
-          return { glAccounts: exists ? s.glAccounts.map((a) => (a.id === id ? full : a)) : [...s.glAccounts, full] };
+          const full: IChartOfAccount = {
+            ...acct,
+            id,
+            tenantId: s.settings.tenantId,
+            normalBalance: acct.normalBalance || (acct.type === 'ASSET' || acct.type === 'EXPENSE' ? 'DEBIT' : 'CREDIT'),
+          };
+          return { glAccounts: exists ? s.glAccounts.map((a) => (a.id === id ? full : a)) : [...s.glAccounts, full].sort((a, b) => a.code.localeCompare(b.code)) };
         }),
+
+      toggleGLAccountStatus: (accountId, active) => {
+        const st = get();
+        const acct = st.glAccounts.find((a) => a.id === accountId);
+        if (!acct) return { ok: false, error: 'Account not found.' };
+        if (acct.systemManaged && ['1001', '1002', '1010', '1100'].includes(acct.code) && !active) {
+          return { ok: false, error: `Core control account ${acct.code} (${acct.name}) cannot be deactivated.` };
+        }
+        set({
+          glAccounts: st.glAccounts.map((a) => (a.id === accountId ? { ...a, active } : a)),
+        });
+        return { ok: true };
+      },
+
+      createFinancialYear: (startYear, makeCurrent = true) => {
+        const st = get();
+        const seeded = seedFinancialYearWithPeriods({
+          tenantId: st.settings.tenantId,
+          startYear,
+          isCurrent: makeCurrent,
+        });
+        if (st.financialYears.some((f) => f.code === seeded.financialYear.code)) {
+          return { ok: false, error: `Financial year ${seeded.financialYear.code} already exists.` };
+        }
+        const fyId = `fy-${seeded.financialYear.code}`;
+        const newFy: IFinancialYear = { ...seeded.financialYear, id: fyId };
+        const newPeriods: IAccountingPeriod[] = seeded.periods.map((p, idx) => ({
+          ...p,
+          id: `prd-${startYear}-${idx + 1}-${Date.now()}`,
+          financialYearId: fyId,
+        }));
+        set({
+          financialYears: [
+            newFy,
+            ...(makeCurrent ? st.financialYears.map((f) => ({ ...f, isCurrent: false })) : st.financialYears),
+          ],
+          accountingPeriods: [...st.accountingPeriods, ...newPeriods],
+        });
+        return { ok: true };
+      },
+
+      updateAccountingPeriodStatus: (periodId, status, actor) => {
+        const st = get();
+        const target = st.accountingPeriods.find((p) => p.id === periodId);
+        if (!target) return { ok: false, error: 'Accounting period not found.' };
+        const nextPeriods = st.accountingPeriods.map((p) =>
+          p.id === periodId
+            ? {
+                ...p,
+                status,
+                lockedBy: status === 'OPEN' ? undefined : actor,
+                lockedAt: status === 'OPEN' ? undefined : nowIso().slice(0, 10),
+              }
+            : p
+        );
+        const lockedKeys = Array.from(
+          new Set(
+            nextPeriods
+              .filter((p) => p.status !== 'OPEN')
+              .map((p) => p.periodKey)
+          )
+        );
+        set({
+          accountingPeriods: nextPeriods,
+          settings: { ...st.settings, lockedFiscalPeriods: lockedKeys },
+        });
+        return { ok: true };
+      },
+
+      hydrateAccountingFromBackend: (payload) =>
+        set((s) => ({
+          glAccounts: payload.glAccounts && payload.glAccounts.length > 0 ? payload.glAccounts : s.glAccounts,
+          journals: payload.journals && payload.journals.length > 0 ? payload.journals : s.journals,
+          financialYears: payload.financialYears && payload.financialYears.length > 0 ? payload.financialYears : s.financialYears,
+          accountingPeriods:
+            payload.accountingPeriods && payload.accountingPeriods.length > 0
+              ? payload.accountingPeriods
+              : s.accountingPeriods,
+        })),
 
       postManualJournal: (input) => {
         const st = get();
         const period = input.entryDate.slice(0, 7);
+        const accPeriod = st.accountingPeriods.find((p) => p.periodKey === period);
+        if (accPeriod && accPeriod.status !== 'OPEN') {
+          return { ok: false, error: `Accounting period ${accPeriod.label} (${period}) is ${accPeriod.status}.` };
+        }
         if (st.settings.lockedFiscalPeriods.includes(period)) {
           return { ok: false, error: `Fiscal period ${period} is LOCKED.` };
         }
@@ -2574,8 +3344,13 @@ export const useFinanceStore = create<FinanceStoreState>()(
         });
         if (!built.ok || !built.entry) return { ok: false, error: built.error };
 
+        const enrichedEntry: IJournalEntry = {
+          ...built.entry,
+          postingDate: todayStr(),
+          approvalStatus: 'POSTED',
+        };
         set({
-          journals: [built.entry, ...st.journals],
+          journals: [enrichedEntry, ...st.journals],
           settings: { ...st.settings, voucherSequence: vchSeq },
           auditLogs: [
             { id: `faud-${Date.now()}`, tenantId: st.settings.tenantId, timestamp: nowIso().slice(0, 16).replace('T', ' '), actor: input.postedBy, actorRole: 'RC_ACCOUNTANT', module: 'GENERAL_LEDGER', action: 'MANUAL_JOURNAL', targetId: built.entry.id, details: `${voucherNo}: ${input.narration}` },
@@ -2589,7 +3364,15 @@ export const useFinanceStore = create<FinanceStoreState>()(
         const st = get();
         const orig = st.journals.find((j) => j.id === journalId);
         if (!orig) return { ok: false, error: 'Journal entry not found.' };
-        if (orig.reversedByEntryId) return { ok: false, error: 'Journal entry has already been reversed.' };
+        if (orig.reversedByEntryId || orig.approvalStatus === 'REVERSED') {
+          return { ok: false, error: 'Journal entry has already been reversed.' };
+        }
+        const revDate = todayStr();
+        const revPeriod = revDate.slice(0, 7);
+        const accPeriod = st.accountingPeriods.find((p) => p.periodKey === revPeriod);
+        if (accPeriod && accPeriod.status !== 'OPEN') {
+          return { ok: false, error: `Current accounting period ${accPeriod.label} is ${accPeriod.status}.` };
+        }
         const vchSeq = st.settings.voucherSequence + 1;
         const voucherNo = `${st.settings.voucherPrefix}-${vchSeq}`;
         const flippedLines: IJournalLine[] = orig.lines.map((l) => ({
@@ -2603,7 +3386,7 @@ export const useFinanceStore = create<FinanceStoreState>()(
           tenantId: st.settings.tenantId,
           voucherNo,
           voucherType: 'JOURNAL',
-          entryDate: todayStr(),
+          entryDate: revDate,
           sourceModule: 'REVERSAL',
           sourceDocId: orig.voucherNo,
           narration: `Reversal of ${orig.voucherNo}: ${reason}`,
@@ -2613,10 +3396,21 @@ export const useFinanceStore = create<FinanceStoreState>()(
         });
         if (!built.ok || !built.entry) return { ok: false, error: built.error };
 
+        const revEntry: IJournalEntry = {
+          ...built.entry,
+          postingDate: revDate,
+          approvalStatus: 'POSTED',
+          reversalReason: reason,
+          locked: true,
+        };
         set({
           journals: [
-            built.entry,
-            ...st.journals.map((j) => (j.id === journalId ? { ...j, reversedByEntryId: built.entry!.id, locked: true } : j)),
+            revEntry,
+            ...st.journals.map((j) =>
+              j.id === journalId
+                ? { ...j, reversedByEntryId: revEntry.id, reversalReason: reason, approvalStatus: 'REVERSED' as const, locked: true }
+                : j
+            ),
           ],
           settings: { ...st.settings, voucherSequence: vchSeq },
         });
@@ -2849,6 +3643,8 @@ export const useFinanceStore = create<FinanceStoreState>()(
       partialize: (state) => ({
         settings: state.settings,
         glAccounts: state.glAccounts,
+        financialYears: state.financialYears,
+        accountingPeriods: state.accountingPeriods,
         feeHeads: state.feeHeads,
         feePlans: state.feePlans,
         accounts: state.accounts,
@@ -2874,6 +3670,15 @@ export const useFinanceStore = create<FinanceStoreState>()(
         cashierShifts: state.cashierShifts,
         tallyExports: state.tallyExports,
         dunningLogs: state.dunningLogs,
+        collectionFollowUps: state.collectionFollowUps,
+        feeDisputes: state.feeDisputes,
+        hostelCharges: state.hostelCharges,
+        messDiningLogs: state.messDiningLogs,
+        transportRoutes: state.transportRoutes,
+        depositLedgers: state.depositLedgers,
+        grantsAndDonations: state.grantsAndDonations,
+        fixedAssets: state.fixedAssets,
+        inventoryItems: state.inventoryItems,
         auditLogs: state.auditLogs,
         customReports: state.customReports,
         dashboardPreference: state.dashboardPreference,

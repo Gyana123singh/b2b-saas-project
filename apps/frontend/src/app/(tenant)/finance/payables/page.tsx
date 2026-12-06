@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Briefcase,
@@ -16,11 +16,12 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { computeBudgetStatus, PaymentMode, roundMoney } from '@businessos/shared';
+import { computeBudgetStatus, computeInventoryValuation, FixedAssetCategory, GrantFundType, InventoryCategory, PaymentMode, roundMoney } from '@businessos/shared';
+import { financeApi } from '@/lib/finance-api';
 import { useFinanceStore } from '@/store/finance-store';
 import { FinanceShell, useFinanceContext } from '@/components/finance/FinanceShell';
 
-type Tab = 'expenses' | 'procurement' | 'vendors' | 'budgets' | 'pettycash' | 'payroll';
+type Tab = 'expenses' | 'procurement' | 'vendors' | 'budgets' | 'pettycash' | 'payroll' | 'grants' | 'assets' | 'inventory';
 
 export default function PayablesProcurementPayrollPage() {
   const { fmt, actorName } = useFinanceContext();
@@ -35,6 +36,9 @@ export default function PayablesProcurementPayrollPage() {
     staffAdvances,
     payrollRuns,
     bankAccounts,
+    grantsAndDonations,
+    fixedAssets,
+    inventoryItems,
     syncCrossModuleData,
     createExpenseBill,
     reviewExpenseBill,
@@ -49,6 +53,14 @@ export default function PayablesProcurementPayrollPage() {
     approveStaffAdvance,
     generatePayrollRun,
     reviewOrDisbursePayroll,
+    recordGrantOrDonation,
+    utilizeConditionalGrant,
+    registerFixedAsset,
+    runMonthlyDepreciation,
+    hydrateGrantsAndAssetsFromBackend,
+    upsertInventoryItem,
+    recordInventoryMovement,
+    hydrateInventoryFromBackend,
   } = useFinanceStore();
 
   const [activeTab, setActiveTab] = useState<Tab>('expenses');
@@ -90,6 +102,54 @@ export default function PayablesProcurementPayrollPage() {
   const [payMonth, setPayMonth] = useState('2026-12');
   const [selectedPayslipEmp, setSelectedPayslipEmp] = useState<string | null>(null);
 
+  // Grants & Donations Form
+  const [grType, setGrType] = useState<GrantFundType>('DONATION');
+  const [grDonor, setGrDonor] = useState('');
+  const [grPurpose, setGrPurpose] = useState('');
+  const [grAmount, setGrAmount] = useState('250000');
+  const [grConditional, setGrConditional] = useState(false);
+
+  // Fixed Assets Form
+  const [faCode, setFaCode] = useState('');
+  const [faName, setFaName] = useState('');
+  const [faCat, setFaCat] = useState<FixedAssetCategory>('LAB_EQUIPMENT');
+  const [faCost, setFaCost] = useState('150000');
+  const [faLife, setFaLife] = useState('5');
+  const [faMethod, setFaMethod] = useState<'SLM' | 'WDV'>('SLM');
+  const [faDeprPeriod, setFaDeprPeriod] = useState('2026-12');
+
+  // Stores & Inventory Form
+  const [invCode, setInvCode] = useState('');
+  const [invName, setInvName] = useState('');
+  const [invCat, setInvCat] = useState<InventoryCategory>('MESS_PROVISIONS');
+  const [invUnit, setInvUnit] = useState('Kg');
+  const [invQty, setInvQty] = useState('50');
+  const [invReorder, setInvReorder] = useState('15');
+  const [invCost, setInvCost] = useState('100');
+
+  const inventoryValuation = useMemo(() => computeInventoryValuation(inventoryItems), [inventoryItems]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!financeApi.isConnected()) return;
+    (async () => {
+      try {
+        const [grants, assets, inv] = await Promise.all([
+          financeApi.fetchGrants(),
+          financeApi.fetchFixedAssets(),
+          financeApi.fetchInventory(),
+        ]);
+        if (!cancelled) {
+          hydrateGrantsAndAssetsFromBackend({ grants: grants || undefined, assets: assets || undefined });
+          if (inv?.items) hydrateInventoryFromBackend(inv.items);
+        }
+      } catch {}
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateGrantsAndAssetsFromBackend, hydrateInventoryFromBackend]);
+
   const budgetRows = useMemo(
     () => budgets.map((b) => ({ budget: b, metrics: computeBudgetStatus(b, purchaseOrders, expenseBills) })),
     [budgets, purchaseOrders, expenseBills]
@@ -130,6 +190,9 @@ export default function PayablesProcurementPayrollPage() {
           { id: 'budgets' as const, label: `Budgets & Cost Centers (${budgets.length})` },
           { id: 'pettycash' as const, label: `Petty Cash & Advances (${staffAdvances.length})` },
           { id: 'payroll' as const, label: `Payroll & Payslips (${payrollRuns.length})` },
+          { id: 'grants' as const, label: `Grants & Donations (${grantsAndDonations.length})` },
+          { id: 'assets' as const, label: `Fixed Assets (${fixedAssets.length})` },
+          { id: 'inventory' as const, label: `Stores & Inventory (${inventoryItems.length})` },
         ].map((t) => (
           <button
             key={t.id}
@@ -731,6 +794,323 @@ export default function PayablesProcurementPayrollPage() {
               })()}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB 7: INSTITUTIONAL GRANTS, DONATIONS & ENDOWMENTS */}
+      {activeTab === 'grants' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+          <div className="lg:col-span-2 bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
+            <div className="p-4 border-b border-line bg-surface-subtle flex justify-between items-center">
+              <span className="font-bold text-ink-primary">Grants, Donations & Restricted Endowment Register</span>
+              <span className="font-mono font-bold text-teal-800">
+                Unutilized Conditional Liability (GL 2400): {fmt(grantsAndDonations.filter((g) => g.isConditional).reduce((s, g) => s + g.balanceAmount, 0))}
+              </span>
+            </div>
+            <div className="divide-y divide-line">
+              {grantsAndDonations.map((g) => (
+                <div key={g.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-ink-primary">
+                      <span className="font-mono text-teal-800 mr-2">{g.referenceNo}</span>
+                      {g.donorName}
+                    </div>
+                    <div className="text-[11px] text-ink-secondary">{g.fundType.replace(/_/g, ' ')} • {g.purpose} • GL {g.glAccountCode}</div>
+                  </div>
+                  <div className="flex items-center gap-3 font-mono">
+                    <div className="text-right">
+                      <div className="font-bold text-ink-primary">{fmt(g.receivedAmount)}</div>
+                      {g.isConditional && <div className="text-[10px] text-amber-800">Bal: {fmt(g.balanceAmount)}</div>}
+                    </div>
+                    {g.isConditional && g.balanceAmount > 0 && (
+                      <button
+                        onClick={async () => {
+                          const recognizeAmt = Math.min(g.balanceAmount, 100000);
+                          if (financeApi.isConnected()) {
+                            try { await financeApi.utilizeGrant(g.id, recognizeAmt, 'Milestone utilization recognized'); } catch {}
+                          }
+                          const res = utilizeConditionalGrant(g.id, recognizeAmt, 'Milestone utilization recognized', actorName);
+                          flash(res.ok, res.ok ? `Recognized ${fmt(recognizeAmt)} grant income (Dr 2400 / Cr 4103).` : res.error || '');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-slate-900 text-white font-sans font-semibold text-[11px]"
+                      >
+                        Recognize Utilization
+                      </button>
+                    )}
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${g.status === 'UTILIZED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'}`}>
+                      {g.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const payload = {
+                fundType: grType,
+                donorName: grDonor.trim(),
+                purpose: grPurpose.trim(),
+                isConditional: grConditional,
+                receivedAmount: Number(grAmount) || 0,
+              };
+              if (financeApi.isConnected()) {
+                try { await financeApi.recordGrant(payload); } catch {}
+              }
+              recordGrantOrDonation({ ...payload, actor: actorName });
+              setGrDonor('');
+              setGrPurpose('');
+              flash(true, `Recorded ${grType.replace(/_/g, ' ')} (${grConditional ? 'Liability GL 2400' : 'Recognized Fund/Income'}).`);
+            }}
+            className="bg-surface-card border border-line rounded-2xl p-5 shadow-card space-y-3 h-fit"
+          >
+            <h4 className="text-sm font-bold text-ink-primary">Record Grant / Donation</h4>
+            <select value={grType} onChange={(e) => setGrType(e.target.value as GrantFundType)} className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle font-semibold">
+              <option value="DONATION">Donation / Sponsorship</option>
+              <option value="GOVERNMENT_GRANT">Government Grant</option>
+              <option value="RESEARCH_GRANT">Research Grant</option>
+              <option value="ENDOWMENT">Restricted Endowment (Corpus)</option>
+              <option value="CSR_FUND">CSR Institutional Fund</option>
+              <option value="ALUMNI_CONTRIBUTION">Alumni Contribution</option>
+            </select>
+            <input type="text" required value={grDonor} onChange={(e) => setGrDonor(e.target.value)} placeholder="Donor / Ministry Name" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+            <input type="text" required value={grPurpose} onChange={(e) => setGrPurpose(e.target.value)} placeholder="Grant / Fund Purpose" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+            <input type="number" min={1} required value={grAmount} onChange={(e) => setGrAmount(e.target.value)} placeholder="Received Amount (INR)" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono font-bold" />
+            <label className="flex items-center gap-2 text-[11px] font-semibold text-ink-secondary">
+              <input type="checkbox" checked={grConditional} onChange={(e) => setGrConditional(e.target.checked)} />
+              Conditional Grant (Hold in Liability GL 2400 until utilized)
+            </label>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-semibold">
+              Post Grant Receipt
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 8: FIXED ASSETS REGISTER & MONTHLY DEPRECIATION */}
+      {activeTab === 'assets' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+          <div className="lg:col-span-2 bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
+            <div className="p-4 border-b border-line bg-surface-subtle flex flex-wrap justify-between items-center gap-2">
+              <span className="font-bold text-ink-primary">Institutional Fixed Assets Register (Gross Cost & Net Book Value)</span>
+              <div className="flex items-center gap-2">
+                <input type="month" value={faDeprPeriod} onChange={(e) => setFaDeprPeriod(e.target.value)} className="px-2.5 py-1 rounded-lg border border-line bg-white font-mono" />
+                <button
+                  onClick={async () => {
+                    if (financeApi.isConnected()) {
+                      try { await financeApi.runDepreciation(faDeprPeriod); } catch {}
+                    }
+                    const res = runMonthlyDepreciation(faDeprPeriod, actorName);
+                    flash(true, `Posted ${fmt(res.totalDepreciation)} monthly depreciation across ${res.processedAssets} active asset(s).`);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold"
+                >
+                  Run Monthly Depreciation
+                </button>
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-line text-[10px] uppercase font-mono text-ink-muted">
+                    <th className="py-2.5 px-4">Code & Asset</th>
+                    <th className="py-2.5 px-4">Method</th>
+                    <th className="py-2.5 px-4 text-right">Gross Cost</th>
+                    <th className="py-2.5 px-4 text-right">Accum. Depr</th>
+                    <th className="py-2.5 px-4 text-right">Net Book Value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line font-mono tabular-nums">
+                  {fixedAssets.map((a) => (
+                    <tr key={a.id}>
+                      <td className="py-2.5 px-4 font-sans">
+                        <div className="font-bold text-ink-primary">{a.assetCode} — {a.name}</div>
+                        <div className="text-[10px] text-ink-muted">{a.category} • GL {a.glAssetCode} • Acq: {a.acquisitionDate}</div>
+                      </td>
+                      <td className="py-2.5 px-4 text-[10px] font-bold">{a.depreciationMethod} ({a.usefulLifeYears}y)</td>
+                      <td className="py-2.5 px-4 text-right">{fmt(a.cost)}</td>
+                      <td className="py-2.5 px-4 text-right text-rose-700">{fmt(a.accumulatedDepreciation)}</td>
+                      <td className="py-2.5 px-4 text-right font-bold text-teal-800">{fmt(a.netBookValue)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const payload = {
+                assetCode: faCode.trim().toUpperCase(),
+                name: faName.trim(),
+                category: faCat,
+                acquisitionDate: new Date().toISOString().slice(0, 10),
+                cost: Number(faCost) || 0,
+                salvageValue: Math.round((Number(faCost) || 0) * 0.05),
+                usefulLifeYears: Number(faLife) || 5,
+                depreciationMethod: faMethod,
+                annualRatePct: faMethod === 'WDV' ? 15 : Math.round(100 / Math.max(1, Number(faLife) || 5)),
+              };
+              if (financeApi.isConnected()) {
+                try { await financeApi.registerFixedAsset({ ...payload, paymentMode: 'BANK_TRANSFER' }); } catch {}
+              }
+              registerFixedAsset(payload);
+              setFaCode('');
+              setFaName('');
+              flash(true, `Capitalized fixed asset ${payload.assetCode} (${payload.name}).`);
+            }}
+            className="bg-surface-card border border-line rounded-2xl p-5 shadow-card space-y-3 h-fit"
+          >
+            <h4 className="text-sm font-bold text-ink-primary">Capitalize New Fixed Asset</h4>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" required value={faCode} onChange={(e) => setFaCode(e.target.value)} placeholder="Code (FA-LAB-04)" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <select value={faCat} onChange={(e) => setFaCat(e.target.value as FixedAssetCategory)} className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-semibold">
+                <option value="LAB_EQUIPMENT">Lab Equipment (1503)</option>
+                <option value="COMPUTERS">Computers & IT (1502)</option>
+                <option value="FURNITURE">Furniture (1501)</option>
+                <option value="LIBRARY_BOOKS">Library Books (1504)</option>
+                <option value="BUILDING">Buildings (1505)</option>
+                <option value="LAND">Campus Land (1506)</option>
+                <option value="VEHICLE">Vehicles (1507)</option>
+              </select>
+            </div>
+            <input type="text" required value={faName} onChange={(e) => setFaName(e.target.value)} placeholder="Asset Description" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+            <div className="grid grid-cols-3 gap-2">
+              <input type="number" min={1} required value={faCost} onChange={(e) => setFaCost(e.target.value)} placeholder="Cost ₹" className="px-2.5 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <input type="number" min={1} max={100} value={faLife} onChange={(e) => setFaLife(e.target.value)} placeholder="Life (yrs)" className="px-2.5 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <select value={faMethod} onChange={(e) => setFaMethod(e.target.value as 'SLM' | 'WDV')} className="px-2.5 py-2 rounded-xl border border-line bg-surface-subtle font-semibold">
+                <option value="SLM">SLM</option>
+                <option value="WDV">WDV</option>
+              </select>
+            </div>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-semibold">
+              Capitalize Fixed Asset
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 9: STORES & INVENTORY ACCOUNTING */}
+      {activeTab === 'inventory' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+          <div className="lg:col-span-2 bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
+            <div className="p-4 border-b border-line bg-surface-subtle flex flex-wrap justify-between items-center gap-2">
+              <span className="font-bold text-ink-primary">Institutional Stores & Inventory Valuation (GL 1200)</span>
+              <div className="flex items-center gap-3 font-mono">
+                <span className="text-teal-800 font-bold">Stock Value: {fmt(inventoryValuation.totalStockValue)}</span>
+                {inventoryValuation.lowStockItemsCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-bold">
+                    {inventoryValuation.lowStockItemsCount} Low Stock
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-line text-[10px] uppercase font-mono text-ink-muted">
+                    <th className="py-2.5 px-4">Item</th>
+                    <th className="py-2.5 px-4 text-right">Qty On Hand</th>
+                    <th className="py-2.5 px-4 text-right">Unit Cost</th>
+                    <th className="py-2.5 px-4 text-right">Total Value</th>
+                    <th className="py-2.5 px-4 text-right">Movement</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line font-mono tabular-nums">
+                  {inventoryItems.map((it) => (
+                    <tr key={it.id}>
+                      <td className="py-2.5 px-4 font-sans">
+                        <div className="font-bold text-ink-primary">{it.itemCode} — {it.name}</div>
+                        <div className="text-[10px] text-ink-muted">{it.category.replace(/_/g, ' ')} • Reorder &le; {it.reorderLevel} {it.unit}</div>
+                      </td>
+                      <td className={`py-2.5 px-4 text-right font-bold ${it.quantityOnHand <= it.reorderLevel ? 'text-rose-700' : 'text-ink-primary'}`}>
+                        {it.quantityOnHand} {it.unit}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">{fmt(it.unitCost)}</td>
+                      <td className="py-2.5 px-4 text-right font-bold text-teal-800">{fmt(it.totalValue)}</td>
+                      <td className="py-2.5 px-4 text-right">
+                        <div className="inline-flex gap-1.5 font-sans">
+                          <button
+                            onClick={async () => {
+                              if (financeApi.isConnected()) {
+                                try { await financeApi.recordInventoryMovement(it.id, { movementType: 'PURCHASE_IN', quantity: 10, notes: 'Stores replenishment' }); } catch {}
+                              }
+                              const res = recordInventoryMovement(it.id, 'PURCHASE_IN', 10, actorName);
+                              flash(res.ok, res.ok ? `Added +10 ${it.unit} to ${it.itemCode}.` : res.error || '');
+                            }}
+                            className="px-2 py-1 rounded bg-emerald-600 text-white text-[10px] font-semibold"
+                          >
+                            +10 In
+                          </button>
+                          <button
+                            onClick={async () => {
+                              if (financeApi.isConnected()) {
+                                try { await financeApi.recordInventoryMovement(it.id, { movementType: 'ISSUE_OUT', quantity: 5, notes: 'Department issue' }); } catch {}
+                              }
+                              const res = recordInventoryMovement(it.id, 'ISSUE_OUT', 5, actorName);
+                              flash(res.ok, res.ok ? `Issued -5 ${it.unit} from ${it.itemCode} (GL ${it.glExpenseCode}).` : res.error || '');
+                            }}
+                            className="px-2 py-1 rounded border border-line bg-surface-subtle text-[10px] font-semibold"
+                          >
+                            -5 Issue
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const payload = {
+                itemCode: invCode.trim().toUpperCase(),
+                name: invName.trim(),
+                category: invCat,
+                unit: invUnit.trim() || 'Units',
+                quantityOnHand: Number(invQty) || 0,
+                reorderLevel: Number(invReorder) || 10,
+                unitCost: Number(invCost) || 0,
+              };
+              if (financeApi.isConnected()) {
+                try { await financeApi.upsertInventoryItem(payload); } catch {}
+              }
+              upsertInventoryItem(payload);
+              setInvCode('');
+              setInvName('');
+              flash(true, `Added store item ${payload.itemCode} (${payload.name}).`);
+            }}
+            className="bg-surface-card border border-line rounded-2xl p-5 shadow-card space-y-3 h-fit"
+          >
+            <h4 className="text-sm font-bold text-ink-primary">Add Store / Stock Item</h4>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" required value={invCode} onChange={(e) => setInvCode(e.target.value)} placeholder="Code (STR-UNI-01)" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <select value={invCat} onChange={(e) => setInvCat(e.target.value as InventoryCategory)} className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-semibold">
+                <option value="MESS_PROVISIONS">Mess Provisions</option>
+                <option value="LAB_CONSUMABLES">Lab Consumables</option>
+                <option value="STATIONERY_BOOKS">Stationery & Books</option>
+                <option value="SPORTS_GEAR">Sports Gear</option>
+                <option value="UNIFORMS">Uniforms</option>
+                <option value="MAINTENANCE_STORES">Maintenance Stores</option>
+              </select>
+            </div>
+            <input type="text" required value={invName} onChange={(e) => setInvName(e.target.value)} placeholder="Item Description" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" value={invUnit} onChange={(e) => setInvUnit(e.target.value)} placeholder="Unit (Kg/Box)" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+              <input type="number" min={0} value={invCost} onChange={(e) => setInvCost(e.target.value)} placeholder="Unit Cost ₹" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <input type="number" min={0} value={invQty} onChange={(e) => setInvQty(e.target.value)} placeholder="Opening Qty" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <input type="number" min={0} value={invReorder} onChange={(e) => setInvReorder(e.target.value)} placeholder="Reorder Level" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+            </div>
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-semibold">
+              Save Inventory Item
+            </button>
+          </form>
         </div>
       )}
     </FinanceShell>

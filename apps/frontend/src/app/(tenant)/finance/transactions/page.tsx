@@ -1,10 +1,13 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookOpen,
+  CalendarRange,
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FolderTree,
   Landmark,
   Lock,
   Plus,
@@ -15,20 +18,27 @@ import {
   Unlock,
 } from 'lucide-react';
 import {
+  buildAccountLedgerRegister,
   computeCashierShiftExpectedCash,
   computeFinancialStatements,
+  computeStatutoryTaxSummary,
+  GLAccountType,
+  PeriodStatus,
   VoucherType,
 } from '@businessos/shared';
+import { financeApi } from '@/lib/finance-api';
 import { useFinanceStore } from '@/store/finance-store';
 import { FinanceShell, useFinanceContext } from '@/components/finance/FinanceShell';
 
-type Tab = 'ledger' | 'statements' | 'bankrecon' | 'shifts' | 'tally' | 'reports' | 'settings';
+type Tab = 'ledger' | 'books' | 'coa' | 'statements' | 'fiscal' | 'bankrecon' | 'shifts' | 'tally' | 'reports' | 'settings';
 
 export default function InstitutionalAccountingAndTreasuryPage() {
   const { fmt, actorName } = useFinanceContext();
   const {
     settings,
     glAccounts,
+    financialYears,
+    accountingPeriods,
     journals,
     bankAccounts,
     bankStatementLines,
@@ -37,7 +47,13 @@ export default function InstitutionalAccountingAndTreasuryPage() {
     auditLogs,
     customReports,
     accounts,
+    invoices,
     expenseBills,
+    upsertGLAccount,
+    toggleGLAccountStatus,
+    createFinancialYear,
+    updateAccountingPeriodStatus,
+    hydrateAccountingFromBackend,
     postManualJournal,
     reverseJournalEntry,
     importBankStatementLines,
@@ -55,10 +71,40 @@ export default function InstitutionalAccountingAndTreasuryPage() {
 
   const [activeTab, setActiveTab] = useState<Tab>('ledger');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backendSynced, setBackendSynced] = useState(false);
   const flash = (ok: boolean, text: string) => {
     setMsg({ ok, text });
     setTimeout(() => setMsg(null), 4500);
   };
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!financeApi.isConnected()) return;
+    (async () => {
+      try {
+        const [apiCoa, apiJournals, apiFy] = await Promise.all([
+          financeApi.fetchGLAccounts(),
+          financeApi.fetchJournals(),
+          financeApi.fetchFinancialYears(),
+        ]);
+        if (cancelled) return;
+        if (apiCoa || apiJournals || apiFy) {
+          hydrateAccountingFromBackend({
+            glAccounts: apiCoa || undefined,
+            journals: apiJournals || undefined,
+            financialYears: apiFy?.financialYears || undefined,
+            accountingPeriods: apiFy?.periods || undefined,
+          });
+          setBackendSynced(true);
+        }
+      } catch {
+        // Fallback gracefully to offline workspace ledger
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateAccountingFromBackend]);
 
   // Manual Journal State
   const [jvType, setJvType] = useState<VoucherType>('JOURNAL');
@@ -67,6 +113,26 @@ export default function InstitutionalAccountingAndTreasuryPage() {
   const [jvDrAcctId, setJvDrAcctId] = useState(glAccounts[2]?.id || 'gl-bank');
   const [jvCrAcctId, setJvCrAcctId] = useState(glAccounts[0]?.id || 'gl-cash');
   const [jvAmount, setJvAmount] = useState('5000');
+  const [voucherFilter, setVoucherFilter] = useState<string>('ALL');
+  const [reversingId, setReversingId] = useState<string | null>(null);
+  const [reversalReason, setReversalReason] = useState('');
+
+  // Cash Book / Bank Book / Account Register State
+  const [registerCode, setRegisterCode] = useState('1001');
+  const [regFromDate, setRegFromDate] = useState('');
+  const [regToDate, setRegToDate] = useState('');
+
+  // Chart of Accounts Form State
+  const [coaTypeFilter, setCoaTypeFilter] = useState<'ALL' | GLAccountType>('ALL');
+  const [coaCode, setCoaCode] = useState('');
+  const [coaName, setCoaName] = useState('');
+  const [coaType, setCoaType] = useState<GLAccountType>('EXPENSE');
+  const [coaGroup, setCoaGroup] = useState('Administrative Expenses');
+  const [coaOpening, setCoaOpening] = useState('0');
+  const [coaDesc, setCoaDesc] = useState('');
+
+  // Financial Year Form State
+  const [newFyStartYear, setNewFyStartYear] = useState('2027');
 
   // Bank Recon CSV Import
   const [selectedBankId, setSelectedBankId] = useState(bankAccounts[0]?.id || 'bnk-hdfc');
@@ -90,6 +156,39 @@ export default function InstitutionalAccountingAndTreasuryPage() {
   const [rptSource, setRptSource] = useState<'FEES' | 'EXPENSES' | 'PAYROLL' | 'GL_JOURNALS' | 'VENDORS'>('FEES');
 
   const statements = useMemo(() => computeFinancialStatements(glAccounts, journals), [glAccounts, journals]);
+
+  const statutoryTax = useMemo(
+    () => computeStatutoryTaxSummary({ invoices, expenseBills, fromDate: tallyFrom, toDate: tallyTo }),
+    [invoices, expenseBills, tallyFrom, tallyTo]
+  );
+
+  const registerAccount = useMemo(() => {
+    return (
+      glAccounts.find((a) => a.code === registerCode || a.id === registerCode) ||
+      glAccounts[0]
+    );
+  }, [glAccounts, registerCode]);
+
+  const accountRegister = useMemo(() => {
+    if (!registerAccount) return null;
+    return buildAccountLedgerRegister({
+      account: registerAccount,
+      journals,
+      fromDate: regFromDate || undefined,
+      toDate: regToDate || undefined,
+    });
+  }, [registerAccount, journals, regFromDate, regToDate]);
+
+  const filteredJournals = useMemo(() => {
+    if (voucherFilter === 'ALL') return journals;
+    return journals.filter((j) => j.voucherType === voucherFilter);
+  }, [journals, voucherFilter]);
+
+  const filteredCoa = useMemo(() => {
+    return glAccounts
+      .filter((a) => coaTypeFilter === 'ALL' || a.type === coaTypeFilter)
+      .sort((a, b) => a.code.localeCompare(b.code));
+  }, [glAccounts, coaTypeFilter]);
 
   const handleDownloadTallyXml = () => {
     const res = exportTallyXmlAndRecord(tallyFrom, tallyTo, actorName);
@@ -117,40 +216,64 @@ export default function InstitutionalAccountingAndTreasuryPage() {
       )}
 
       {/* SUB-NAVIGATION */}
-      <div className="flex items-center gap-1.5 overflow-x-auto bg-surface-card p-1.5 rounded-2xl border border-line shadow-card text-xs">
-        {[
-          { id: 'ledger' as const, label: `General Ledger & Vouchers (${journals.length})` },
-          { id: 'statements' as const, label: 'Trial Balance, P&L & Balance Sheet' },
-          { id: 'bankrecon' as const, label: `Bank Reconciliation (${bankStatementLines.length})` },
-          { id: 'shifts' as const, label: `Cashier Shifts & Day-Close (${cashierShifts.length})` },
-          { id: 'tally' as const, label: 'Tally XML & Audit Pack' },
-          { id: 'reports' as const, label: 'Report Builder' },
-          { id: 'settings' as const, label: 'Tax, Maker-Checker & Settings' },
-        ].map((t) => (
-          <button
-            key={t.id}
-            onClick={() => setActiveTab(t.id)}
-            className={`px-3.5 py-2 rounded-xl font-semibold whitespace-nowrap transition ${
-              activeTab === t.id ? 'bg-teal-700 text-white' : 'text-ink-secondary hover:bg-surface-subtle'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto bg-surface-card p-1.5 rounded-2xl border border-line shadow-card text-xs">
+          {[
+            { id: 'ledger' as const, label: `General Ledger (${journals.length})` },
+            { id: 'books' as const, label: 'Cash & Bank Books' },
+            { id: 'coa' as const, label: `Chart of Accounts (${glAccounts.length})` },
+            { id: 'statements' as const, label: 'Financial Statements' },
+            { id: 'fiscal' as const, label: `FY & Period Locks (${accountingPeriods.filter((p) => p.status !== 'OPEN').length})` },
+            { id: 'bankrecon' as const, label: `Bank Recon (${bankStatementLines.length})` },
+            { id: 'shifts' as const, label: `Cashier Shifts (${cashierShifts.length})` },
+            { id: 'tally' as const, label: 'Tally XML & Audit' },
+            { id: 'reports' as const, label: 'Reports' },
+            { id: 'settings' as const, label: 'Settings' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setActiveTab(t.id)}
+              className={`px-3 py-2 rounded-xl font-semibold whitespace-nowrap transition ${
+                activeTab === t.id ? 'bg-teal-700 text-white' : 'text-ink-secondary hover:bg-surface-subtle'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${backendSynced ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-line'}`}>
+          {backendSynced ? 'Live Backend GL Synced' : 'Workspace Ledger Mode'}
+        </span>
       </div>
 
       {/* TAB 1: DOUBLE-ENTRY GENERAL LEDGER & VOUCHERS */}
       {activeTab === 'ledger' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
           <div className="lg:col-span-2 bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
-            <div className="p-4 border-b border-line bg-surface-subtle flex items-center justify-between">
-              <span className="font-bold text-ink-primary">Immutable Double-Entry Journal Register</span>
+            <div className="p-4 border-b border-line bg-surface-subtle flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-ink-primary">Immutable Double-Entry Journal Register</span>
+                <select
+                  value={voucherFilter}
+                  onChange={(e) => setVoucherFilter(e.target.value)}
+                  className="px-2 py-1 rounded-lg border border-line bg-white text-[11px] font-semibold"
+                >
+                  <option value="ALL">All Vouchers</option>
+                  <option value="RECEIPT">Receipt</option>
+                  <option value="PAYMENT">Payment</option>
+                  <option value="CONTRA">Contra</option>
+                  <option value="JOURNAL">Journal</option>
+                  <option value="DEBIT_NOTE">Debit Note</option>
+                  <option value="CREDIT_NOTE">Credit Note</option>
+                  <option value="PURCHASE">Purchase</option>
+                </select>
+              </div>
               <span className="font-mono text-[11px] font-bold text-emerald-700">
                 SUM(Dr) {fmt(statements.trialBalance.totalDebit)} = SUM(Cr) {fmt(statements.trialBalance.totalCredit)}
               </span>
             </div>
             <div className="divide-y divide-line max-h-[540px] overflow-y-auto">
-              {journals.slice(0, 40).map((j) => (
+              {filteredJournals.slice(0, 60).map((j) => (
                 <div key={j.id} className="p-4 space-y-2 hover:bg-surface-subtle/30">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -163,8 +286,8 @@ export default function InstitutionalAccountingAndTreasuryPage() {
                       {!j.reversedByEntryId && !j.reversalOfEntryId && (
                         <button
                           onClick={() => {
-                            const res = reverseJournalEntry(j.id, 'Audit correction reversal', actorName);
-                            flash(res.ok, res.ok ? `Posted immutable offsetting reversal for ${j.voucherNo}.` : res.error || '');
+                            setReversingId(j.id);
+                            setReversalReason('');
                           }}
                           className="px-2 py-0.5 rounded border border-rose-200 text-rose-700 text-[10px] font-semibold"
                         >
@@ -176,6 +299,47 @@ export default function InstitutionalAccountingAndTreasuryPage() {
                       )}
                     </div>
                   </div>
+                  {reversingId === j.id && (
+                    <div className="flex items-center gap-2 bg-rose-50/70 border border-rose-200 rounded-xl p-2">
+                      <input
+                        type="text"
+                        value={reversalReason}
+                        onChange={(e) => setReversalReason(e.target.value)}
+                        placeholder="Mandatory audit reason for reversal..."
+                        className="flex-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-white text-xs"
+                      />
+                      <button
+                        onClick={async () => {
+                          if (reversalReason.trim().length < 3) {
+                            flash(false, 'Enter at least 3 characters for reversal audit reason.');
+                            return;
+                          }
+                          if (financeApi.isConnected()) {
+                            try {
+                              await financeApi.reverseJournalEntry(j.id, reversalReason.trim());
+                              const fresh = await financeApi.fetchJournals();
+                              if (fresh) hydrateAccountingFromBackend({ journals: fresh });
+                              flash(true, `Posted server reversal for ${j.voucherNo}.`);
+                              setReversingId(null);
+                              return;
+                            } catch (err: any) {
+                              flash(false, err?.response?.data?.message || 'Backend reversal failed');
+                              return;
+                            }
+                          }
+                          const res = reverseJournalEntry(j.id, reversalReason.trim(), actorName);
+                          flash(res.ok, res.ok ? `Posted immutable offsetting reversal for ${j.voucherNo}.` : res.error || '');
+                          if (res.ok) setReversingId(null);
+                        }}
+                        className="px-3 py-1 rounded-lg bg-rose-700 text-white font-semibold text-[11px]"
+                      >
+                        Confirm Reversal
+                      </button>
+                      <button onClick={() => setReversingId(null)} className="px-2 py-1 text-[11px] text-ink-muted">
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                   <div className="bg-surface-subtle rounded-xl p-2.5 space-y-1 font-mono text-[11px]">
                     {j.lines.map((l, idx) => (
                       <div key={idx} className="flex justify-between">
@@ -192,23 +356,45 @@ export default function InstitutionalAccountingAndTreasuryPage() {
           </div>
 
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               const drAcct = glAccounts.find((a) => a.id === jvDrAcctId)!;
               const crAcct = glAccounts.find((a) => a.id === jvCrAcctId)!;
-              if (drAcct.id === crAcct.id) {
-                flash(false, 'Debit and Credit accounts must be different.');
+              if (!drAcct || !crAcct || drAcct.id === crAcct.id) {
+                flash(false, 'Debit and Credit accounts must be valid and different.');
                 return;
               }
               const amt = Number(jvAmount) || 0;
+              const lines = [
+                { glAccountId: drAcct.id, glAccountCode: drAcct.code, glAccountName: drAcct.name, debit: amt, credit: 0 },
+                { glAccountId: crAcct.id, glAccountCode: crAcct.code, glAccountName: crAcct.name, debit: 0, credit: amt },
+              ];
+              const narration = jvNarration.trim() || `${jvType} transfer`;
+
+              if (financeApi.isConnected()) {
+                try {
+                  const created = await financeApi.postManualJournal({
+                    voucherType: jvType,
+                    entryDate: jvDate,
+                    narration,
+                    lines,
+                  });
+                  const fresh = await financeApi.fetchJournals();
+                  if (fresh) hydrateAccountingFromBackend({ journals: fresh });
+                  setJvNarration('');
+                  flash(true, `Posted balanced voucher ${created?.voucherNo || ''} to backend GL.`);
+                  return;
+                } catch (err: any) {
+                  flash(false, err?.response?.data?.message || 'Failed to post voucher to backend');
+                  return;
+                }
+              }
+
               const res = postManualJournal({
                 voucherType: jvType,
                 entryDate: jvDate,
-                narration: jvNarration.trim() || `${jvType} transfer`,
-                lines: [
-                  { glAccountId: drAcct.id, glAccountCode: drAcct.code, glAccountName: drAcct.name, debit: amt, credit: 0 },
-                  { glAccountId: crAcct.id, glAccountCode: crAcct.code, glAccountName: crAcct.name, debit: 0, credit: amt },
-                ],
+                narration,
+                lines,
                 postedBy: actorName,
               });
               if (!res.ok) flash(false, res.error || 'Error');
@@ -256,7 +442,348 @@ export default function InstitutionalAccountingAndTreasuryPage() {
         </div>
       )}
 
-      {/* TAB 2: TRIAL BALANCE, INCOME & EXPENDITURE, BALANCE SHEET */}
+      {/* TAB 1B: CASH BOOK, BANK BOOK & GENERAL LEDGER REGISTER */}
+      {activeTab === 'books' && accountRegister && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold text-ink-primary inline-flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-teal-700" /> Book / Register:
+              </span>
+              {[
+                { label: 'Cash Book (1001)', code: '1001' },
+                { label: 'Bank Book (1010/1002)', code: glAccounts.some((a) => a.code === '1010') ? '1010' : '1002' },
+                { label: 'Student Receivables (1100)', code: '1100' },
+                { label: 'Security Deposits (2010)', code: '2010' },
+              ].map((b) => (
+                <button
+                  key={b.code}
+                  onClick={() => setRegisterCode(b.code)}
+                  className={`px-3 py-1.5 rounded-xl font-semibold border transition ${
+                    registerAccount?.code === b.code ? 'bg-teal-700 text-white border-teal-700' : 'bg-surface-subtle text-ink-secondary border-line'
+                  }`}
+                >
+                  {b.label}
+                </button>
+              ))}
+              <select
+                value={registerAccount?.code || '1001'}
+                onChange={(e) => setRegisterCode(e.target.value)}
+                className="px-3 py-1.5 rounded-xl border border-line bg-surface-subtle font-semibold"
+              >
+                {glAccounts.map((a) => (
+                  <option key={a.id} value={a.code}>{a.code} — {a.name} ({a.type})</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-center gap-2">
+              <input type="date" value={regFromDate} onChange={(e) => setRegFromDate(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-line bg-surface-subtle" />
+              <span className="text-ink-muted">to</span>
+              <input type="date" value={regToDate} onChange={(e) => setRegToDate(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-line bg-surface-subtle" />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <span className="text-[10px] uppercase font-bold text-ink-muted block">Opening Balance</span>
+              <strong className="text-base font-mono text-ink-primary">{fmt(accountRegister.openingBalance)}</strong>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <span className="text-[10px] uppercase font-bold text-ink-muted block">Total Debit (Inflow / Dr)</span>
+              <strong className="text-base font-mono text-emerald-700">{fmt(accountRegister.totalDebit)}</strong>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <span className="text-[10px] uppercase font-bold text-ink-muted block">Total Credit (Outflow / Cr)</span>
+              <strong className="text-base font-mono text-rose-700">{fmt(accountRegister.totalCredit)}</strong>
+            </div>
+            <div className="bg-surface-card border border-line rounded-2xl p-4 shadow-card">
+              <span className="text-[10px] uppercase font-bold text-ink-muted block">Closing Balance</span>
+              <strong className="text-base font-mono text-teal-700">{fmt(accountRegister.closingBalance)}</strong>
+            </div>
+          </div>
+
+          <div className="bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
+            <div className="p-4 border-b border-line bg-surface-subtle flex justify-between items-center">
+              <span className="font-bold text-ink-primary">{registerAccount?.code} — {registerAccount?.name} ({registerAccount?.groupName})</span>
+              <span className="font-mono text-[11px] text-ink-muted">{accountRegister.entries.length} ledger posting(s)</span>
+            </div>
+            <div className="overflow-x-auto max-h-[480px] overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-line text-[10px] uppercase font-mono text-ink-muted">
+                    <th className="py-2.5 px-4">Date</th>
+                    <th className="py-2.5 px-4">Voucher No</th>
+                    <th className="py-2.5 px-4">Type</th>
+                    <th className="py-2.5 px-4">Contra / Particulars</th>
+                    <th className="py-2.5 px-4 text-right">Debit</th>
+                    <th className="py-2.5 px-4 text-right">Credit</th>
+                    <th className="py-2.5 px-4 text-right">Running Bal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line font-mono tabular-nums">
+                  {accountRegister.entries.length === 0 ? (
+                    <tr><td colSpan={7} className="py-8 text-center text-ink-muted font-sans">No posted entries in selected account/date range.</td></tr>
+                  ) : accountRegister.entries.map((row, idx) => (
+                    <tr key={`${row.journalId}-${idx}`} className="hover:bg-surface-subtle/40">
+                      <td className="py-2 px-4">{row.date}</td>
+                      <td className="py-2 px-4 font-bold text-teal-800">{row.voucherNo}</td>
+                      <td className="py-2 px-4 text-[10px]">{row.voucherType}</td>
+                      <td className="py-2 px-4 font-sans">
+                        <div className="font-medium text-ink-primary">{row.particulars}</div>
+                        <div className="text-[10px] text-ink-muted">Contra: {row.contraAccounts}</div>
+                      </td>
+                      <td className="py-2 px-4 text-right text-emerald-700 font-semibold">{row.debit > 0 ? fmt(row.debit) : '—'}</td>
+                      <td className="py-2 px-4 text-right text-rose-700 font-semibold">{row.credit > 0 ? fmt(row.credit) : '—'}</td>
+                      <td className="py-2 px-4 text-right font-bold">{fmt(row.runningBalance)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1C: CHART OF ACCOUNTS MANAGER */}
+      {activeTab === 'coa' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+          <div className="lg:col-span-2 bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
+            <div className="p-4 border-b border-line bg-surface-subtle flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold text-ink-primary inline-flex items-center gap-1.5">
+                <FolderTree className="w-4 h-4 text-teal-700" /> Institutional Chart of Accounts
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {(['ALL', 'ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE'] as const).map((tp) => (
+                  <button
+                    key={tp}
+                    onClick={() => setCoaTypeFilter(tp)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                      coaTypeFilter === tp ? 'bg-teal-700 text-white border-teal-700' : 'bg-white text-ink-secondary border-line'
+                    }`}
+                  >
+                    {tp}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="overflow-x-auto max-h-[540px] overflow-y-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-line text-[10px] uppercase font-mono text-ink-muted">
+                    <th className="py-2.5 px-4">Code</th>
+                    <th className="py-2.5 px-4">Account Name & Group</th>
+                    <th className="py-2.5 px-4">Type</th>
+                    <th className="py-2.5 px-4 text-right">Opening Bal</th>
+                    <th className="py-2.5 px-4 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {filteredCoa.map((acct) => (
+                    <tr key={acct.id} className="hover:bg-surface-subtle/40">
+                      <td className="py-2 px-4 font-mono font-bold text-teal-800">{acct.code}</td>
+                      <td className="py-2 px-4">
+                        <div className="font-semibold text-ink-primary">{acct.name}</div>
+                        <div className="text-[10px] text-ink-muted">{acct.groupName} {acct.systemManaged ? '• Core System' : ''}</div>
+                      </td>
+                      <td className="py-2 px-4 font-mono text-[10px] font-bold">{acct.type}</td>
+                      <td className="py-2 px-4 text-right font-mono">{fmt(acct.openingBalance)}</td>
+                      <td className="py-2 px-4 text-right">
+                        <button
+                          onClick={async () => {
+                            if (financeApi.isConnected()) {
+                              try {
+                                await financeApi.toggleGLAccountStatus(acct.id, !acct.active);
+                                const fresh = await financeApi.fetchGLAccounts();
+                                if (fresh) hydrateAccountingFromBackend({ glAccounts: fresh });
+                                flash(true, `${acct.code} status updated.`);
+                                return;
+                              } catch (err: any) {
+                                flash(false, err?.response?.data?.message || 'Status update failed');
+                                return;
+                              }
+                            }
+                            const res = toggleGLAccountStatus(acct.id, !acct.active);
+                            flash(res.ok, res.ok ? `${acct.code} marked ${!acct.active ? 'ACTIVE' : 'INACTIVE'}.` : res.error || '');
+                          }}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${acct.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}
+                        >
+                          {acct.active ? 'ACTIVE' : 'INACTIVE'}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const payload = {
+                code: coaCode.trim(),
+                name: coaName.trim(),
+                type: coaType,
+                groupName: coaGroup.trim(),
+                description: coaDesc.trim() || undefined,
+                institutionScope: 'RESIDENTIAL_COLLEGE' as const,
+                systemManaged: false,
+                openingBalance: Number(coaOpening) || 0,
+                active: true,
+              };
+              if (financeApi.isConnected()) {
+                try {
+                  await financeApi.upsertGLAccount(payload);
+                  const fresh = await financeApi.fetchGLAccounts();
+                  if (fresh) hydrateAccountingFromBackend({ glAccounts: fresh });
+                  setCoaCode('');
+                  setCoaName('');
+                  setCoaDesc('');
+                  setCoaOpening('0');
+                  flash(true, `Saved GL account ${payload.code} (${payload.name}) to database.`);
+                  return;
+                } catch (err: any) {
+                  flash(false, err?.response?.data?.message || 'Could not save GL account');
+                  return;
+                }
+              }
+              upsertGLAccount(payload);
+              setCoaCode('');
+              setCoaName('');
+              setCoaDesc('');
+              setCoaOpening('0');
+              flash(true, `Added / updated GL account ${payload.code}.`);
+            }}
+            className="bg-surface-card border border-line rounded-2xl p-5 shadow-card space-y-3 h-fit"
+          >
+            <h4 className="text-sm font-bold text-ink-primary">Add / Edit Ledger Account</h4>
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" required value={coaCode} onChange={(e) => setCoaCode(e.target.value)} placeholder="Code (e.g. 5450)" className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+              <select value={coaType} onChange={(e) => setCoaType(e.target.value as GLAccountType)} className="px-3 py-2 rounded-xl border border-line bg-surface-subtle font-semibold">
+                <option value="ASSET">ASSET</option>
+                <option value="LIABILITY">LIABILITY</option>
+                <option value="EQUITY">EQUITY / FUND</option>
+                <option value="INCOME">INCOME</option>
+                <option value="EXPENSE">EXPENSE</option>
+              </select>
+            </div>
+            <input type="text" required value={coaName} onChange={(e) => setCoaName(e.target.value)} placeholder="Account Name (e.g. Scholarship Fund Income)" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+            <input type="text" required value={coaGroup} onChange={(e) => setCoaGroup(e.target.value)} placeholder="Account Group (e.g. Grants, Fixed Assets)" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle" />
+            <input type="number" step="0.01" value={coaOpening} onChange={(e) => setCoaOpening(e.target.value)} placeholder="Opening Balance (INR)" className="w-full px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono" />
+            <textarea rows={2} value={coaDesc} onChange={(e) => setCoaDesc(e.target.value)} placeholder="Audit notes / purpose (optional)" className="w-full p-2.5 rounded-xl border border-line bg-surface-subtle" />
+            <button type="submit" className="w-full py-2.5 rounded-xl bg-teal-700 text-white font-semibold">
+              Save Account Head
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* TAB 1D: INDIAN FINANCIAL YEAR & 12-MONTH PERIOD LOCKS */}
+      {activeTab === 'fiscal' && (
+        <div className="space-y-4 text-xs">
+          <div className="bg-surface-card border border-line rounded-2xl p-5 shadow-card flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h4 className="text-sm font-bold text-ink-primary inline-flex items-center gap-1.5">
+                <CalendarRange className="w-4 h-4 text-teal-700" /> Indian Financial Years (April 1 – March 31)
+              </h4>
+              <p className="text-ink-muted mt-0.5">Closed or Soft-Locked periods prevent unauthorized backdated journal, fee receipt, or expense postings.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input type="number" min={2020} max={2050} value={newFyStartYear} onChange={(e) => setNewFyStartYear(e.target.value)} className="w-24 px-3 py-2 rounded-xl border border-line bg-surface-subtle font-mono font-bold" />
+              <button
+                onClick={async () => {
+                  const yr = Number(newFyStartYear);
+                  if (financeApi.isConnected()) {
+                    try {
+                      await financeApi.createFinancialYear(yr, true);
+                      const fresh = await financeApi.fetchFinancialYears();
+                      if (fresh) hydrateAccountingFromBackend({ financialYears: fresh.financialYears, accountingPeriods: fresh.periods });
+                      flash(true, `Created FY ${yr}-${String((yr + 1) % 100).padStart(2, '0')} with 12 Apr–Mar periods.`);
+                      return;
+                    } catch (err: any) {
+                      flash(false, err?.response?.data?.message || 'Could not create FY');
+                      return;
+                    }
+                  }
+                  const res = createFinancialYear(yr, true);
+                  flash(res.ok, res.ok ? `Created FY ${yr}-${String((yr + 1) % 100).padStart(2, '0')} with 12 monthly periods.` : res.error || '');
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white font-semibold"
+              >
+                <Plus className="w-3.5 h-3.5" /> Initialize FY
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {financialYears.map((fy) => (
+              <div key={fy.id} className="bg-surface-card border border-line rounded-2xl p-4 shadow-card flex justify-between items-center">
+                <div>
+                  <div className="font-bold text-ink-primary">{fy.label}</div>
+                  <div className="text-[11px] font-mono text-ink-muted">{fy.startDate} → {fy.endDate}</div>
+                </div>
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${fy.isCurrent ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
+                  {fy.isCurrent ? 'ACTIVE FY' : fy.status}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-surface-card border border-line rounded-2xl overflow-hidden shadow-card">
+            <div className="p-4 border-b border-line bg-surface-subtle font-bold text-ink-primary">
+              Monthly Accounting Periods & Period Lock Controls
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 p-4">
+              {accountingPeriods.map((p) => (
+                <div key={p.id} className="p-3.5 rounded-xl border border-line bg-surface-subtle/40 flex flex-col justify-between gap-2.5">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <div className="font-bold text-ink-primary">{p.label}</div>
+                      <div className="text-[10px] font-mono text-ink-muted">{p.periodKey} • {p.startDate} to {p.endDate}</div>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      p.status === 'OPEN' ? 'bg-emerald-50 text-emerald-700' : p.status === 'SOFT_LOCKED' ? 'bg-amber-50 text-amber-800' : 'bg-rose-50 text-rose-700'
+                    }`}>
+                      {p.status}
+                    </span>
+                  </div>
+                  <div className="flex gap-1.5">
+                    {(['OPEN', 'SOFT_LOCKED', 'CLOSED'] as PeriodStatus[]).map((st) => (
+                      <button
+                        key={st}
+                        disabled={p.status === st}
+                        onClick={async () => {
+                          if (financeApi.isConnected()) {
+                            try {
+                              await financeApi.updatePeriodStatus(p.id, st);
+                              const fresh = await financeApi.fetchFinancialYears();
+                              if (fresh) hydrateAccountingFromBackend({ financialYears: fresh.financialYears, accountingPeriods: fresh.periods });
+                              flash(true, `${p.label} set to ${st}.`);
+                              return;
+                            } catch (err: any) {
+                              flash(false, err?.response?.data?.message || 'Period update failed');
+                              return;
+                            }
+                          }
+                          const res = updateAccountingPeriodStatus(p.id, st, actorName);
+                          flash(res.ok, res.ok ? `${p.label} marked ${st}.` : res.error || '');
+                        }}
+                        className={`flex-1 py-1 rounded-lg text-[10px] font-bold border transition ${
+                          p.status === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-ink-secondary border-line hover:bg-surface-subtle'
+                        }`}
+                      >
+                        {st === 'OPEN' ? 'Open' : st === 'SOFT_LOCKED' ? 'Soft Lock' : 'Close'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: TRIAL BALANCE, INCOME & EXPENDITURE, BALANCE SHEET, CASH FLOW */}
       {activeTab === 'statements' && (
         <div className="space-y-5 text-xs">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -345,6 +872,35 @@ export default function InstitutionalAccountingAndTreasuryPage() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          </div>
+
+          <div className="bg-surface-card border border-line rounded-2xl p-5 shadow-card space-y-3">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h4 className="text-sm font-bold text-ink-primary">Institutional Cash Flow Summary (Direct Cash & Bank Movement)</h4>
+              <span className="font-mono font-bold text-teal-800">
+                Closing Cash & Bank: {fmt(statements.cashFlow.closingCashAndBank)}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 font-mono">
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] uppercase font-sans text-ink-muted block">Opening Cash & Bank</span>
+                <strong className="text-sm">{fmt(statements.cashFlow.openingCashAndBank)}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] uppercase font-sans text-ink-muted block">Net Operating Cash Flow</span>
+                <strong className={`text-sm ${statements.cashFlow.netOperatingCash >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                  {fmt(statements.cashFlow.netOperatingCash)}
+                </strong>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] uppercase font-sans text-ink-muted block">Net Investing (CapEx)</span>
+                <strong className="text-sm">{fmt(statements.cashFlow.investingNetCash)}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] uppercase font-sans text-ink-muted block">Net Financing (Deposits/Loans)</span>
+                <strong className="text-sm">{fmt(statements.cashFlow.financingNetCash)}</strong>
+              </div>
             </div>
           </div>
         </div>
@@ -532,6 +1088,33 @@ export default function InstitutionalAccountingAndTreasuryPage() {
                 <button onClick={handleDownloadTallyXml} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-700 text-white font-semibold">
                   <Download className="w-3.5 h-3.5" /> Export Tally Prime XML
                 </button>
+                <button
+                  onClick={async () => {
+                    const pack = financeApi.isConnected()
+                      ? await financeApi.fetchAuditPack(tallyFrom, tallyTo).catch(() => null)
+                      : null;
+                    const payload = pack || {
+                      generatedAt: new Date().toISOString(),
+                      generatedBy: actorName,
+                      fromDate: tallyFrom,
+                      toDate: tallyTo,
+                      statements,
+                      statutory: statutoryTax,
+                      auditLogs: auditLogs.slice(0, 100),
+                    };
+                    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8;' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `BusinessOS_Audit_Pack_${tallyFrom}_to_${tallyTo}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    flash(true, 'Exported Institutional Statutory & Audit Pack JSON.');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 text-white font-semibold"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> Export Audit Pack
+                </button>
               </div>
             </div>
             {lastXmlPreview && (
@@ -548,6 +1131,55 @@ export default function InstitutionalAccountingAndTreasuryPage() {
                     <span className="text-emerald-700">{te.exportedAt} • {te.status}</span>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          <div className="bg-surface-card border border-line rounded-2xl p-5 shadow-card space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-bold text-ink-primary">Statutory Tax Register — GST & TDS Summary ({tallyFrom} to {tallyTo})</h4>
+              <span className="font-mono font-bold text-rose-700">Total TDS Payable (GL 2210): {fmt(statutoryTax.tdsDeductedPayable)}</span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono">
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] font-sans text-ink-muted block">Output GST ({statutoryTax.taxableInvoicesCount} Inv)</span>
+                <strong className="text-sm">{fmt(statutoryTax.outputGst)}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] font-sans text-ink-muted block">Input Tax Credit (Bills)</span>
+                <strong className="text-sm text-emerald-700">{fmt(statutoryTax.inputGst)}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] font-sans text-ink-muted block">Net GST Payable</span>
+                <strong className="text-sm text-teal-800">{fmt(statutoryTax.netGstPayable)}</strong>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-subtle border border-line">
+                <span className="text-[10px] font-sans text-ink-muted block">TDS Deducted ({statutoryTax.tdsBillsCount} Bills)</span>
+                <strong className="text-sm text-rose-700">{fmt(statutoryTax.tdsDeductedPayable)}</strong>
+              </div>
+            </div>
+            {statutoryTax.tdsByVendor.length > 0 && (
+              <div className="overflow-x-auto pt-1">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-line text-[10px] uppercase font-mono text-ink-muted">
+                      <th className="py-2 pr-3">Vendor</th>
+                      <th className="py-2 pr-3 text-right">Bills</th>
+                      <th className="py-2 pr-3 text-right">Gross Amount</th>
+                      <th className="py-2 text-right">TDS Deducted</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line font-mono tabular-nums">
+                    {statutoryTax.tdsByVendor.map((v) => (
+                      <tr key={v.vendorName}>
+                        <td className="py-1.5 pr-3 font-sans font-semibold">{v.vendorName}</td>
+                        <td className="py-1.5 pr-3 text-right">{v.billsCount}</td>
+                        <td className="py-1.5 pr-3 text-right">{fmt(v.grossAmount)}</td>
+                        <td className="py-1.5 text-right font-bold text-rose-700">{fmt(v.tdsAmount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>

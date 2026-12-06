@@ -18,6 +18,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import { NoDuesDepartment } from '@businessos/shared';
+import { financeApi } from '@/lib/finance-api';
 import { useFinanceStore } from '@/store/finance-store';
 import { FinanceShell, useFinanceContext } from '@/components/finance/FinanceShell';
 import { FeeCollectionModal, ReceiptPrintModal } from '@/components/finance/FeeCollectionModal';
@@ -49,6 +50,7 @@ function StudentFinanceAccountsContent() {
     requestRefund,
     updateNoDuesDepartment,
     reviewAndPayRefund,
+    assessOverdueLateFees,
   } = useFinanceStore();
 
   const [activeTab, setActiveTab] = useState<Tab>('profiles');
@@ -286,6 +288,23 @@ function StudentFinanceAccountsContent() {
                     >
                       <Download className="w-3.5 h-3.5" /> Statement
                     </button>
+                    <button
+                      onClick={async () => {
+                        let backendRes: { updatedCount: number; totalFineAssessed: number } | null = null;
+                        if (financeApi.isConnected()) {
+                          try {
+                            backendRes = await financeApi.assessLateFees();
+                          } catch {}
+                        }
+                        const res = assessOverdueLateFees(undefined, undefined, actorName);
+                        const count = backendRes ? backendRes.updatedCount : res.updatedCount;
+                        const total = backendRes ? backendRes.totalFineAssessed : res.totalFineAssessed;
+                        flash(true, count > 0 ? `Assessed ${fmt(total)} late fee across ${count} overdue invoice(s).` : 'No additional overdue late fines eligible today.');
+                      }}
+                      className="px-3 py-2 rounded-xl border border-line bg-surface-subtle hover:bg-line-soft font-semibold"
+                    >
+                      Assess Overdue Late Fees
+                    </button>
                     {selectedAccount.holdFlags.examAdmitCardHold && (
                       <button
                         onClick={() => {
@@ -477,7 +496,10 @@ function StudentFinanceAccountsContent() {
                         {p.status === 'PENDING_CLEARANCE' && (
                           <>
                             <button
-                              onClick={() => {
+                              onClick={async () => {
+                                if (financeApi.isConnected()) {
+                                  try { await financeApi.processChequeClearance(p.id, 'CLEAR'); } catch {}
+                                }
                                 const res = clearPendingCheque(p.id, actorName);
                                 flash(res.ok, res.ok ? `${p.receiptNo} Cheque cleared.` : res.error || '');
                               }}
@@ -486,7 +508,10 @@ function StudentFinanceAccountsContent() {
                               Clear
                             </button>
                             <button
-                              onClick={() => {
+                              onClick={async () => {
+                                if (financeApi.isConnected()) {
+                                  try { await financeApi.processChequeClearance(p.id, 'BOUNCE', 500, 'Insufficient funds / Dishonored'); } catch {}
+                                }
                                 const res = bouncePendingCheque(p.id, 500, actorName, 'Insufficient funds / Dishonored');
                                 flash(res.ok, res.ok ? `${p.receiptNo} marked bounced + penalty posted.` : res.error || '');
                               }}
@@ -498,7 +523,10 @@ function StudentFinanceAccountsContent() {
                         )}
                         {p.status === 'SUCCESSFUL' && (
                           <button
-                            onClick={() => {
+                            onClick={async () => {
+                              if (financeApi.isConnected()) {
+                                try { await financeApi.cancelReceipt(p.id, 'Incorrect allocation reversal'); } catch {}
+                              }
                               const res = reverseReceipt(p.id, 'Incorrect allocation reversal', actorName);
                               flash(res.ok, res.ok ? `Immutable reversal posted for ${p.receiptNo}.` : res.error || 'Error');
                             }}
@@ -553,7 +581,10 @@ function StudentFinanceAccountsContent() {
                       {!c.appliedToLedger && c.status !== 'REJECTED' && (
                         <>
                           <button
-                            onClick={() => {
+                            onClick={async () => {
+                              if (financeApi.isConnected()) {
+                                try { await financeApi.reviewConcessionRequest(c.id, true, c.requestedAmount); } catch {}
+                              }
                               const res = reviewConcession(c.id, true, c.requestedAmount, 'Dr. Alistair (Principal Office)', 'RC_PRINCIPAL');
                               flash(res.ok, res.ok ? `Approved ${c.requestNo} and credited ledger.` : res.error || '');
                             }}
@@ -562,7 +593,12 @@ function StudentFinanceAccountsContent() {
                             Approve & Credit
                           </button>
                           <button
-                            onClick={() => reviewConcession(c.id, false, 0, 'Dr. Alistair (Principal Office)', 'RC_PRINCIPAL', 'Criteria not met')}
+                            onClick={async () => {
+                              if (financeApi.isConnected()) {
+                                try { await financeApi.reviewConcessionRequest(c.id, false, 0, 'Criteria not met'); } catch {}
+                              }
+                              reviewConcession(c.id, false, 0, 'Dr. Alistair (Principal Office)', 'RC_PRINCIPAL', 'Criteria not met');
+                            }}
                             className="px-2.5 py-1 rounded-lg border border-rose-200 text-rose-700 font-semibold"
                           >
                             Reject
@@ -595,7 +631,7 @@ function StudentFinanceAccountsContent() {
               e.preventDefault();
               if (!selectedAccount) return;
               const sch = scholarshipSchemes.find((x) => x.id === concSchemeId);
-              requestConcession({
+              const reqPayload = {
                 studentId: selectedAccount.studentId,
                 schemeId: sch?.id,
                 schemeName: sch?.name || 'Special Institution Concession',
@@ -603,7 +639,11 @@ function StudentFinanceAccountsContent() {
                 requestedAmount: Number(concAmount) || 0,
                 reason: concReason.trim() || 'Financial aid request',
                 requestedBy: actorName,
-              });
+              };
+              requestConcession(reqPayload);
+              if (financeApi.isConnected()) {
+                void financeApi.createConcessionRequest(reqPayload).catch(() => {});
+              }
               setConcReason('');
               flash(true, 'Concession request submitted for Principal/Trustee approval.');
             }}
