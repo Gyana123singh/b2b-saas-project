@@ -250,6 +250,33 @@ export const CreateBranchSchema = z.object({
     .optional(),
   phone: z.string().optional(),
   email: z.string().email().optional(),
+  managerFirstName: z.string().min(1).max(80).optional(),
+  managerLastName: z.string().min(1).max(80).optional(),
+  managerEmail: z.string().email().optional(),
+  managerPassword: z.string().min(6).max(128).optional(),
+});
+
+export const UpdateBranchSchema = z.object({
+  name: z.string().min(2).max(100).optional(),
+  code: z.string().min(2).max(20).toUpperCase().optional(),
+  isMainBranch: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+  address: z
+    .object({
+      line1: z.string().optional(),
+      line2: z.string().optional(),
+      city: z.string().optional(),
+      state: z.string().optional(),
+      country: z.string().optional(),
+      postalCode: z.string().optional(),
+    })
+    .optional(),
+  phone: z.string().optional(),
+  email: z.string().email().or(z.literal('')).optional(),
+});
+
+export const AssignMemberBranchesSchema = z.object({
+  branchIds: z.array(z.string().min(1)).default([]),
 });
 
 // ==========================================

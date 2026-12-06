@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 
 // ===========================================================================
 // BusinessOS — Residential College ERP Admissions Store
@@ -1097,7 +1098,8 @@ export const useCollegeAdmissionsStore = create<CollegeAdmissionsState>()(
     }),
     {
       name: 'businessos-college-admissions-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-college-admissions-v1')),
     },
   ),
 );
+registerBranchStore(useCollegeAdmissionsStore);

@@ -1,14 +1,19 @@
 import { Schema } from 'mongoose';
+import { branchIsolationPlugin } from './branch-isolation.plugin';
+
+export interface TenantIsolationPluginOptions {
+  branchScoped?: boolean;
+}
 
 /**
  * Tenant Isolation Mongoose Plugin
  * 
- * Automatically applies tenantId scoping to all standard queries:
- * find, findOne, findOneAndUpdate, findOneAndDelete, countDocuments, etc.
+ * Automatically applies tenantId scoping (and branchId scoping via branchIsolationPlugin)
+ * to all standard queries: find, findOne, findOneAndUpdate, findOneAndDelete, countDocuments, etc.
  * 
- * Prevents accidental cross-tenant data leaks at the ORM layer.
+ * Prevents accidental cross-tenant and cross-branch data leaks at the ORM layer.
  */
-export function tenantIsolationPlugin(schema: Schema) {
+export function tenantIsolationPlugin(schema: Schema, options: TenantIsolationPluginOptions = {}) {
   // Ensure tenantId exists on the schema
   if (!schema.path('tenantId')) {
     schema.add({
@@ -46,4 +51,8 @@ export function tenantIsolationPlugin(schema: Schema) {
   schema.pre('countDocuments', applyTenantFilter);
   schema.pre('updateMany', applyTenantFilter);
   schema.pre('deleteMany', applyTenantFilter);
+
+  if (options.branchScoped !== false) {
+    branchIsolationPlugin(schema);
+  }
 }

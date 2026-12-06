@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   assertTeacherSubjectPermission,
   calculateClassResultSheet,
@@ -691,7 +692,8 @@ export const useExaminationStore = create<ExaminationStoreState>()(
     }),
     {
       name: 'businessos-examination-store-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-examination-store-v1')),
     }
   )
 );
+registerBranchStore(useExaminationStore);

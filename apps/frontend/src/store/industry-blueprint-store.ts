@@ -30,7 +30,6 @@ export const PLATFORM_MODULE_BUILDING_BLOCKS: IIndustryBlueprintModuleItem[] = [
   { key: 'attendance', label: 'Attendance & Shifts', group: 'TEAM & HR', href: '/attendance', tier: SubscriptionPlanTier.STARTER },
   { key: 'documents', label: 'Compliance & Documents Vault', group: 'ADMIN & TOOLS', href: '/documents', tier: SubscriptionPlanTier.GROWTH },
   { key: 'workflows', label: 'Automation Workflows', group: 'ADMIN & TOOLS', href: '/workflows', tier: SubscriptionPlanTier.ENTERPRISE },
-  { key: 'customization', label: 'Custom Field Builder', group: 'ADMIN & TOOLS', href: '/customization', tier: SubscriptionPlanTier.GROWTH },
   { key: 'reports', label: 'Reports & Analytics', group: 'ANALYTICS', href: '/reports', tier: SubscriptionPlanTier.GROWTH },
   { key: 'settings', label: 'White-Label & Workspace Settings', group: 'ADMIN & TOOLS', href: '/settings', tier: SubscriptionPlanTier.STARTER },
 ];

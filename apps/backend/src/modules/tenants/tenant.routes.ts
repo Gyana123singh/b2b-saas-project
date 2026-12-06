@@ -24,10 +24,25 @@ router.patch(
 
 // Branches
 router.get('/branches', TenantController.getBranches);
+router.get(
+  '/branches/overview',
+  requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN),
+  TenantController.getBranchesOverview
+);
 router.post(
   '/branches',
   requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN),
   TenantController.createBranch
+);
+router.patch(
+  '/branches/:branchId',
+  requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN),
+  TenantController.updateBranch
+);
+router.delete(
+  '/branches/:branchId',
+  requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN),
+  TenantController.deactivateBranch
 );
 
 // Members & Employees
@@ -36,6 +51,11 @@ router.post(
   '/members/invite',
   requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN),
   TenantController.inviteMember
+);
+router.patch(
+  '/members/:membershipId/branches',
+  requireRoles(UserRole.TENANT_OWNER, UserRole.TENANT_ADMIN),
+  TenantController.assignMemberBranches
 );
 
 // Customization: Custom Fields

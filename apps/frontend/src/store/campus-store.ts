@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   type AcademicYearOption,
   type BlacklistedVisitor,
@@ -1691,7 +1692,7 @@ export const useWebCampusStore = create<WebCampusState>()(
     }),
     {
       name: 'businessos-web-campus-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-web-campus-v1')),
       merge: (persistedState: any, currentState: WebCampusState): WebCampusState => {
         if (!persistedState) return currentState;
         const mergedDropdowns: WardenDropdownRegistry = {
@@ -1720,3 +1721,4 @@ export const useWebCampusStore = create<WebCampusState>()(
     },
   ),
 );
+registerBranchStore(useWebCampusStore);

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   calculateDistanceMeters,
   calculateFullAndFinalSettlement,
@@ -2295,7 +2296,8 @@ export const usePagarBookStore = create<PagarBookState>()(
     }),
     {
       name: 'businessos-pagarbook-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-pagarbook-v1')),
     }
   )
 );
+registerBranchStore(usePagarBookStore);

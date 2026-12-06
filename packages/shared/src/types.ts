@@ -347,6 +347,19 @@ export interface IBranch {
   createdAt: string;
 }
 
+export interface IBranchOverviewItem {
+  branchId: string;
+  name: string;
+  code: string;
+  isMainBranch: boolean;
+  isActive: boolean;
+  membersCount: number;
+  staffCount: number;
+  studentAccountsCount: number;
+  totalFeeCollected: number;
+  totalExpensesBooked: number;
+}
+
 export interface IPermission {
   module: string;
   resource: string;

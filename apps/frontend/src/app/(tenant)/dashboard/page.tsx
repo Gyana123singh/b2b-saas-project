@@ -10,15 +10,42 @@ import {
   Plus,
 } from 'lucide-react';
 import { useAuthStore } from '@/store/auth-store';
+import { useWebCampusStore } from '@/store/campus-store';
+import { useStaffDirectoryStore } from '@/store/staff-directory-store';
+import { useCollegeAdmissionsStore } from '@/store/college-admissions-store';
 import { IndustryType, UserRole } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
 import { ResidentialCollegeDashboard } from '@/components/dashboard/ResidentialCollegeDashboard';
 
 export default function MasterDynamicDashboard() {
-  const { activeTenant, activeMembership } = useAuthStore();
+  const { activeTenant, activeMembership, activeBranchId, branchesByTenant } = useAuthStore();
+  const branchStudents = useWebCampusStore((s) => s.students);
+  const branchStaff = useStaffDirectoryStore((s) => s.profiles);
+  const branchApplications = useCollegeAdmissionsStore((s) => s.applications);
+
   const currentIndustry = (activeTenant?.industry as IndustryType) || IndustryType.EDUCATION;
   const currentRole = activeMembership?.role || UserRole.TENANT_OWNER;
   const industryDef = INDUSTRY_REGISTRY[currentIndustry] || INDUSTRY_REGISTRY[IndustryType.EDUCATION];
+
+  const tenantBranches = (activeTenant?.id && branchesByTenant[activeTenant.id]) || [];
+  const activeBranchObj = tenantBranches.find((b) => b.id === activeBranchId || b.code === activeBranchId);
+  const activeBranchLabel =
+    !activeBranchId || activeBranchId === 'ALL'
+      ? 'All Branches (HQ)'
+      : activeBranchObj
+      ? `${activeBranchObj.name} (${activeBranchObj.code})`
+      : activeBranchId;
+
+  const totalPendingFeesINR = branchStudents.reduce(
+    (sum, s) => sum + Math.max(0, (s.totalFeesINR || 0) - (s.feesPaidINR || 0)),
+    0,
+  );
+  const pendingAccountsCount = branchStudents.filter(
+    (s) => (s.totalFeesINR || 0) > (s.feesPaidINR || 0),
+  ).length;
+  const presentTodayCount = branchStudents.filter((s) => s.movementStatus !== 'OUTSIDE_CAMPUS').length;
+  const attendancePct =
+    branchStudents.length > 0 ? Math.round((presentTodayCount / branchStudents.length) * 1000) / 10 : 0;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -43,17 +70,11 @@ export default function MasterDynamicDashboard() {
             </span>
           </div>
           <p className="text-sm text-ink-secondary">
-            {industryDef.tagline} • Role: <strong className="text-ink-primary">{currentRole.replace('TENANT_', '')}</strong>
+            {industryDef.tagline} • Role: <strong className="text-ink-primary">{currentRole.replace('TENANT_', '')}</strong> • Branch: <strong className="text-ink-primary">{activeBranchLabel}</strong>
           </p>
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <Link
-            href="/customization"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-line bg-surface-card hover:bg-surface-subtle text-ink-primary text-xs font-semibold shadow-xs transition"
-          >
-            <span>Custom Fields</span>
-          </Link>
           <Link
             href={
               currentIndustry === IndustryType.EDUCATION
@@ -110,35 +131,43 @@ export default function MasterDynamicDashboard() {
             <div className="bg-surface-card p-5 rounded-2xl border border-line shadow-card flex flex-col justify-between">
               <div>
                 <span className="text-xs font-semibold uppercase text-ink-secondary">Total Students</span>
-                <div className="text-2xl font-bold text-ink-primary mt-1">1,480 Active</div>
+                <div className="text-2xl font-bold text-ink-primary mt-1">{branchStudents.length} Active</div>
               </div>
               <span className="mt-2 text-xs text-emerald-600 font-semibold flex items-center gap-1">
-                <ArrowUpRight className="w-3.5 h-3.5" /> +128 admissions this session
+                <ArrowUpRight className="w-3.5 h-3.5" /> {branchApplications.length} admissions in {activeBranchLabel}
               </span>
             </div>
 
             <div className="bg-surface-card p-5 rounded-2xl border border-line shadow-card flex flex-col justify-between">
               <div>
                 <span className="text-xs font-semibold uppercase text-ink-secondary">Faculty & Teachers</span>
-                <div className="text-2xl font-bold text-ink-primary mt-1">68 Instructors</div>
+                <div className="text-2xl font-bold text-ink-primary mt-1">{branchStaff.length} Staff</div>
               </div>
-              <span className="mt-2 text-xs text-primary font-semibold">1:21 faculty-to-student ratio</span>
+              <span className="mt-2 text-xs text-primary font-semibold">
+                {branchStaff.length > 0 ? `1:${Math.max(1, Math.round(branchStudents.length / branchStaff.length))} staff-to-student ratio` : 'No staff assigned in this branch'}
+              </span>
             </div>
 
             <div className="bg-surface-card p-5 rounded-2xl border border-line shadow-card flex flex-col justify-between">
               <div>
                 <span className="text-xs font-semibold uppercase text-ink-secondary">Today&apos;s Attendance</span>
-                <div className="text-2xl font-bold text-ink-primary mt-1">94.2% Campus</div>
+                <div className="text-2xl font-bold text-ink-primary mt-1">{attendancePct}% Campus</div>
               </div>
-              <span className="mt-2 text-xs text-emerald-600 font-semibold">Above 85% compliance threshold</span>
+              <span className="mt-2 text-xs text-emerald-600 font-semibold">
+                {presentTodayCount} of {branchStudents.length} students on campus
+              </span>
             </div>
 
             <div className="bg-surface-card p-5 rounded-2xl border border-line shadow-card flex flex-col justify-between">
               <div>
                 <span className="text-xs font-semibold uppercase text-ink-secondary">Pending Term Fees</span>
-                <div className="text-2xl font-bold text-ink-primary mt-1">$48,200</div>
+                <div className="text-2xl font-bold text-ink-primary mt-1">
+                  ₹{totalPendingFeesINR.toLocaleString('en-IN')}
+                </div>
               </div>
-              <span className="mt-2 text-xs text-amber-600 font-semibold">Across 38 student accounts</span>
+              <span className="mt-2 text-xs text-amber-600 font-semibold">
+                Across {pendingAccountsCount} student accounts
+              </span>
             </div>
           </div>
 

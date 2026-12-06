@@ -96,6 +96,11 @@ export function ExamSetupSchedulePanel({
 
   const [wSubjects, setWSubjects] = useState<IExamSubjectConfig[]>(() => {
     const typeCfg = store.examTypes[3] || store.examTypes[0];
+    const defaultMaxMarks = typeCfg?.defaultMaxMarks ?? 100;
+    const defaultPassingMarks = typeCfg?.defaultPassingMarks ?? 35;
+    const defaultComponents = typeCfg?.defaultComponents ?? [
+      { id: 'comp-theory', name: 'Theory', maxMarks: 100, passingMarks: 35, weightagePct: 100 },
+    ];
     return SEED_SUBJECTS.filter((sub) => sub.streams.includes('SCIENCE') && sub.eligibleClasses.includes('cls-xi-sci')).map(
       (sub, idx) => ({
         id: `exsub-wiz-${sub.id}`,
@@ -106,9 +111,9 @@ export function ExamSetupSchedulePanel({
         sectionId: 'A',
         stream: 'SCIENCE',
         isOptional: sub.id === 'sub-bio',
-        maxMarks: typeCfg.defaultMaxMarks,
-        passingMarks: typeCfg.defaultPassingMarks,
-        components: structuredClone(typeCfg.defaultComponents),
+        maxMarks: defaultMaxMarks,
+        passingMarks: defaultPassingMarks,
+        components: structuredClone(defaultComponents),
         examDate: `2026-12-0${Math.min(9, idx + 1)}`,
         startTime: '09:00',
         endTime: '12:00',

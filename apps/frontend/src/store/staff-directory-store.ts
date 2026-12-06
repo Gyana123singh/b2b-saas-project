@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   buildOnboardingCredentialEmail,
   canManageStaffProvisioning,
@@ -1202,7 +1203,7 @@ export const useStaffDirectoryStore = create<StaffDirectoryStoreState>()(
     }),
     {
       name: 'businessos-staff-directory-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-staff-directory-v1')),
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<StaffDirectoryStoreState> | undefined;
         if (!persisted) return currentState;
@@ -1218,5 +1219,6 @@ export const useStaffDirectoryStore = create<StaffDirectoryStoreState>()(
     }
   )
 );
+registerBranchStore(useStaffDirectoryStore);
 
 export type { StaffCategoryGroup };

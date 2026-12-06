@@ -164,7 +164,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
           { label: 'Accounting, Recon & Shifts', href: '/finance/transactions', icon: FileSpreadsheet },
           { label: 'Parent & Staff Circulars', href: '/parent-communication', icon: MessageSquare },
           { label: 'Institutional Analytics', href: '/reports', icon: BarChart3 },
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'School Settings', href: '/settings', icon: Settings },
           { label: 'Interactive Demonstration Scenarios', href: '/scenarios', icon: Sparkles, badge: 'DEMO' },
         ],
@@ -256,7 +256,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
       {
         group: 'CONFIGURATION',
         items: [
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'Campus Settings', href: '/settings', icon: Settings },
         ],
       },
@@ -319,7 +319,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
       {
         group: 'CONFIGURATION',
         items: [
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'Business Settings', href: '/settings', icon: Settings },
         ],
       },
@@ -382,7 +382,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
       {
         group: 'CONFIGURATION',
         items: [
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'Store Settings', href: '/settings', icon: Settings },
         ],
       },
@@ -437,7 +437,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
       {
         group: 'CONFIGURATION',
         items: [
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'Clinic Settings', href: '/settings', icon: Settings },
         ],
       },
@@ -493,7 +493,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
       {
         group: 'CONFIGURATION',
         items: [
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'Property Settings', href: '/settings', icon: Settings },
         ],
       },
@@ -547,7 +547,7 @@ export const INDUSTRY_REGISTRY: Record<IndustryType, IIndustryDefinition> = {
       {
         group: 'CONFIGURATION',
         items: [
-          { label: 'Customization Studio', href: '/customization', icon: Sliders },
+          { label: 'Branches', href: '/branches', icon: Building2 },
           { label: 'Agency Settings', href: '/settings', icon: Settings },
         ],
       },

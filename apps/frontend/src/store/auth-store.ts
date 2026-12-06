@@ -3,6 +3,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   DEFAULT_SUBSCRIPTION_PLANS,
   formatOrganizationAddress,
+  IBranch,
   IUser,
   ITenant,
   ITenantMembership,
@@ -25,6 +26,7 @@ import { INDUSTRY_REGISTRY, INDUSTRY_ROLES } from '@/config/industry-config';
 import { buildDefaultTenantBranding } from '@/lib/white-label';
 import { registerLocalAccountCredential } from '@/lib/unified-auth';
 import { apiClient } from '@/lib/api-client';
+import { rehydrateAllBranchStores, setActiveBranchScope } from '@/lib/branch-storage';
 
 const BRANDING_STORAGE_KEY = 'businessos-web-whitelabel-v1';
 const ORG_PROFILE_STORAGE_KEY = 'businessos-web-orgprofile-v1';
@@ -91,6 +93,7 @@ interface AuthState {
   activeTenant: ITenant | null;
   activeMembership: ITenantMembership | null;
   activeBranchId: string | null;
+  branchesByTenant: Record<string, IBranch[]>;
   availableTenants: { tenant: ITenant; membership: ITenantMembership }[];
   isAuthenticated: boolean;
   previewRoleId: string | null;
@@ -110,6 +113,25 @@ interface AuthState {
   switchIndustry: (industry: IndustryType) => void;
   setUserRole: (role: UserRole, title?: string, previewRoleId?: string) => void;
   setActiveBranch: (branchId: string | null) => void;
+  loadBranches: () => Promise<IBranch[]>;
+  createBranch: (input: {
+    name: string;
+    code: string;
+    isMainBranch?: boolean;
+    city?: string;
+    state?: string;
+    phone?: string;
+    email?: string;
+    managerFirstName?: string;
+    managerLastName?: string;
+    managerEmail?: string;
+    managerPassword?: string;
+  }) => Promise<{ ok: boolean; branch?: IBranch; error?: string }>;
+  updateBranch: (
+    branchId: string,
+    patch: Partial<{ name: string; code: string; isMainBranch: boolean; isActive: boolean; phone: string; email: string; city: string; state: string }>
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deactivateBranch: (branchId: string) => Promise<{ ok: boolean; error?: string }>;
   hydrateBranding: () => void;
   updateTenantBranding: (patch: Partial<IWhiteLabelBranding>) => Promise<void>;
   updateOrganizationProfile: (
@@ -251,7 +273,7 @@ export const ALL_DEMO_TENANTS = Object.values(INDUSTRY_REGISTRY)
         tenantId: ind.demoTenant.id,
         userId: 'usr-demo-01',
         role: UserRole.TENANT_OWNER,
-        branchIds: ['HQ-01'],
+        branchIds: [],
         title: ind.demoTenant.ownerTitle,
         isActive: true,
         joinedAt: '2026-01-15T10:00:00.000Z',
@@ -282,6 +304,7 @@ export const useAuthStore = create<AuthState>()(
       activeTenant: null,
       activeMembership: null,
       activeBranchId: 'HQ-01',
+      branchesByTenant: {},
       availableTenants: ALL_DEMO_TENANTS,
       isAuthenticated: false,
       previewRoleId: null,
@@ -363,10 +386,279 @@ export const useAuthStore = create<AuthState>()(
     }
   },
 
-  setActiveBranch: (branchId) =>
-    set({
-      activeBranchId: branchId,
-    }),
+  setActiveBranch: (branchId) => {
+    const { activeMembership, activeTenant, branchesByTenant } = get();
+    const isOwnerRole =
+      activeMembership?.role === UserRole.TENANT_OWNER ||
+      activeMembership?.role === UserRole.SUPER_ADMIN;
+    const assigned = activeMembership?.branchIds || [];
+    const resolvedBranchId =
+      !isOwnerRole && assigned.length > 0 && (!branchId || !assigned.includes(branchId))
+        ? assigned[0]
+        : branchId;
+
+    const tenantId = activeTenant?.id || 'default';
+    const tenantBranches = branchesByTenant[tenantId] || [];
+    const targetBranch = tenantBranches.find(
+      (b) => b.id === resolvedBranchId || b.code === resolvedBranchId
+    );
+    const isMainBranch =
+      !resolvedBranchId ||
+      resolvedBranchId === 'HQ-01' ||
+      resolvedBranchId === 'ALL' ||
+      Boolean(targetBranch?.isMainBranch);
+
+    setActiveBranchScope({
+      tenantId,
+      branchId: resolvedBranchId || 'HQ-01',
+      isMainBranch,
+    });
+    set({ activeBranchId: resolvedBranchId });
+    rehydrateAllBranchStores();
+  },
+
+  loadBranches: async () => {
+    const { activeTenant, tokens, branchesByTenant, activeMembership } = get();
+    if (!activeTenant) return [];
+    const tenantId = activeTenant.id;
+
+    if (isLiveApiToken(tokens?.accessToken)) {
+      try {
+        const res = await apiClient.get<{ success: boolean; data: any[] }>('/tenants/branches');
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          const normalized: IBranch[] = res.data.data.map((b) => ({
+            id: b._id?.toString() || b.id,
+            tenantId: b.tenantId?.toString() || tenantId,
+            name: b.name,
+            code: b.code,
+            isMainBranch: Boolean(b.isMainBranch),
+            address: b.address,
+            phone: b.phone,
+            email: b.email,
+            isActive: b.isActive !== false,
+            createdAt: b.createdAt || new Date().toISOString(),
+          }));
+          set((s) => ({
+            branchesByTenant: { ...s.branchesByTenant, [tenantId]: normalized },
+            activeBranchId:
+              s.activeBranchId && normalized.some((b) => b.id === s.activeBranchId || b.code === s.activeBranchId)
+                ? s.activeBranchId
+                : normalized[0]?.id || null,
+          }));
+          return normalized;
+        }
+      } catch {
+        // Fallback to local tenant branch registry
+      }
+    }
+
+    const existing = branchesByTenant[tenantId];
+    if (existing && existing.length > 0) {
+      const isOwnerRole =
+        activeMembership?.role === UserRole.TENANT_OWNER ||
+        activeMembership?.role === UserRole.SUPER_ADMIN;
+      const assigned = activeMembership?.branchIds || [];
+      return !isOwnerRole && assigned.length > 0
+        ? existing.filter((b) => assigned.includes(b.id) || assigned.includes(b.code))
+        : existing;
+    }
+
+    const defaultMain: IBranch = {
+      id: 'HQ-01',
+      tenantId,
+      name: `${activeTenant.name} (Main HQ)`,
+      code: 'HQ-01',
+      isMainBranch: true,
+      address: {
+        line1: activeTenant.organizationProfile?.address?.line1 || '',
+        city: activeTenant.organizationProfile?.address?.city || 'Main Campus',
+        state: activeTenant.organizationProfile?.address?.state || '',
+        country: activeTenant.organizationProfile?.address?.country || 'India',
+        postalCode: activeTenant.organizationProfile?.address?.postalCode || '',
+      },
+      phone: activeTenant.organizationProfile?.supportPhone,
+      email: activeTenant.organizationProfile?.officialEmail,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    set((s) => ({
+      branchesByTenant: { ...s.branchesByTenant, [tenantId]: [defaultMain] },
+      activeBranchId: s.activeBranchId || defaultMain.id,
+    }));
+    return [defaultMain];
+  },
+
+  createBranch: async (input) => {
+    const { activeTenant, tokens, branchesByTenant } = get();
+    if (!activeTenant) return { ok: false, error: 'No active workspace selected.' };
+    const tenantId = activeTenant.id;
+    const cleanCode = input.code.trim().toUpperCase();
+    const existingList = branchesByTenant[tenantId] || [];
+    if (existingList.some((b) => b.code.toUpperCase() === cleanCode)) {
+      return { ok: false, error: `Branch code ${cleanCode} already exists.` };
+    }
+
+    if (isLiveApiToken(tokens?.accessToken)) {
+      try {
+        const res = await apiClient.post<{ success: boolean; data: any }>('/tenants/branches', {
+          name: input.name.trim(),
+          code: cleanCode,
+          isMainBranch: Boolean(input.isMainBranch),
+          phone: input.phone,
+          email: input.email || input.managerEmail || undefined,
+          managerFirstName: input.managerFirstName?.trim() || undefined,
+          managerLastName: input.managerLastName?.trim() || undefined,
+          managerEmail: input.managerEmail?.trim() || undefined,
+          managerPassword: input.managerPassword || undefined,
+          address: {
+            line1: '',
+            city: input.city || 'Branch Campus',
+            state: input.state || '',
+            country: 'India',
+            postalCode: '',
+          },
+        });
+        if (res.data?.success && res.data.data) {
+          const b = res.data.data;
+          const created: IBranch = {
+            id: b._id?.toString() || b.id,
+            tenantId,
+            name: b.name,
+            code: b.code,
+            isMainBranch: Boolean(b.isMainBranch),
+            address: b.address,
+            phone: b.phone,
+            email: b.email,
+            isActive: true,
+            createdAt: b.createdAt || new Date().toISOString(),
+          };
+          set((s) => ({
+            branchesByTenant: {
+              ...s.branchesByTenant,
+              [tenantId]: [
+                ...(created.isMainBranch ? (s.branchesByTenant[tenantId] || []).map((x) => ({ ...x, isMainBranch: false })) : s.branchesByTenant[tenantId] || []),
+                created,
+              ],
+            },
+          }));
+          return { ok: true, branch: created };
+        }
+      } catch (err: any) {
+        return { ok: false, error: err?.response?.data?.message || 'Failed to create branch on server.' };
+      }
+    }
+
+    const created: IBranch = {
+      id: `BR-${cleanCode}-${Date.now().toString().slice(-4)}`,
+      tenantId,
+      name: input.name.trim(),
+      code: cleanCode,
+      isMainBranch: Boolean(input.isMainBranch),
+      address: {
+        line1: '',
+        city: input.city || 'Branch Campus',
+        state: input.state || '',
+        country: 'India',
+        postalCode: '',
+      },
+      phone: input.phone,
+      email: input.email,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+    set((s) => ({
+      branchesByTenant: {
+        ...s.branchesByTenant,
+        [tenantId]: [
+          ...(created.isMainBranch ? (s.branchesByTenant[tenantId] || []).map((x) => ({ ...x, isMainBranch: false })) : s.branchesByTenant[tenantId] || []),
+          created,
+        ],
+      },
+    }));
+
+    if (input.managerEmail && input.managerPassword) {
+      const branchMembership: ITenantMembership = {
+        id: `mem-branch-${created.id}`,
+        tenantId,
+        userId: `usr-branch-${created.id}`,
+        role: UserRole.TENANT_ADMIN,
+        branchIds: [created.id],
+        title: `${created.name} Branch Admin`,
+        isActive: true,
+        joinedAt: new Date().toISOString(),
+      };
+      registerLocalAccountCredential({
+        email: input.managerEmail.trim(),
+        password: input.managerPassword,
+        firstName: input.managerFirstName?.trim() || created.name,
+        lastName: input.managerLastName?.trim() || 'Branch Admin',
+        tenant: activeTenant,
+        membership: branchMembership,
+      });
+    }
+
+    return { ok: true, branch: created };
+  },
+
+  updateBranch: async (branchId, patch) => {
+    const { activeTenant, tokens } = get();
+    if (!activeTenant) return { ok: false, error: 'No active workspace.' };
+    const tenantId = activeTenant.id;
+    if (isLiveApiToken(tokens?.accessToken)) {
+      try {
+        await apiClient.patch(`/tenants/branches/${branchId}`, {
+          ...patch,
+          ...(patch.city || patch.state ? { address: { city: patch.city, state: patch.state } } : {}),
+        });
+      } catch (err: any) {
+        return { ok: false, error: err?.response?.data?.message || 'Failed to update branch.' };
+      }
+    }
+    set((s) => ({
+      branchesByTenant: {
+        ...s.branchesByTenant,
+        [tenantId]: (s.branchesByTenant[tenantId] || []).map((b) => {
+          if (b.id !== branchId) {
+            return patch.isMainBranch ? { ...b, isMainBranch: false } : b;
+          }
+          return {
+            ...b,
+            ...(patch.name !== undefined ? { name: patch.name } : {}),
+            ...(patch.code !== undefined ? { code: patch.code.toUpperCase() } : {}),
+            ...(patch.isMainBranch !== undefined ? { isMainBranch: patch.isMainBranch } : {}),
+            ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
+            ...(patch.phone !== undefined ? { phone: patch.phone } : {}),
+            ...(patch.email !== undefined ? { email: patch.email } : {}),
+            address: patch.city || patch.state ? { ...(b.address || { line1: '', city: '', state: '', country: 'India', postalCode: '' }), ...(patch.city ? { city: patch.city } : {}), ...(patch.state ? { state: patch.state } : {}) } : b.address,
+          };
+        }),
+      },
+    }));
+    return { ok: true };
+  },
+
+  deactivateBranch: async (branchId) => {
+    const { activeTenant, tokens, branchesByTenant, activeBranchId } = get();
+    if (!activeTenant) return { ok: false, error: 'No active workspace.' };
+    const tenantId = activeTenant.id;
+    const list = branchesByTenant[tenantId] || [];
+    const target = list.find((b) => b.id === branchId);
+    if (target?.isMainBranch) return { ok: false, error: 'Cannot deactivate Main HQ branch.' };
+    if (isLiveApiToken(tokens?.accessToken)) {
+      try {
+        await apiClient.delete(`/tenants/branches/${branchId}`);
+      } catch (err: any) {
+        return { ok: false, error: err?.response?.data?.message || 'Failed to deactivate branch.' };
+      }
+    }
+    const remaining = list.filter((b) => b.id !== branchId);
+    set((s) => ({
+      branchesByTenant: { ...s.branchesByTenant, [tenantId]: remaining },
+      activeBranchId: activeBranchId === branchId ? remaining[0]?.id || 'HQ-01' : activeBranchId,
+    }));
+    setTimeout(() => rehydrateAllBranchStores(), 0);
+    return { ok: true };
+  },
 
   hydrateBranding: () => {
     const storedBranding = readStoredBrandingMap();
@@ -947,7 +1239,7 @@ export const useAuthStore = create<AuthState>()(
       tenantId,
       userId: ownerId,
       role: UserRole.TENANT_OWNER,
-      branchIds: [(input.branchCode || 'HQ').toUpperCase()],
+      branchIds: [],
       title: input.signatoryTitle || 'Organization Owner',
       isActive: true,
       joinedAt: now,
@@ -1255,6 +1547,7 @@ export const useAuthStore = create<AuthState>()(
         activeTenant: state.activeTenant,
         activeMembership: state.activeMembership,
         activeBranchId: state.activeBranchId,
+        branchesByTenant: state.branchesByTenant,
         isAuthenticated: state.isAuthenticated,
         previewRoleId: state.previewRoleId,
       }),

@@ -2,13 +2,16 @@ import { Request, Response, NextFunction } from 'express';
 import { TenantService } from './tenant.service';
 import { sendSuccess, sendCreated } from '../../common/utils/response';
 import {
+  AssignMemberBranchesSchema,
   UpdateTenantSchema,
   CreateBranchSchema,
+  UpdateBranchSchema,
   InviteMemberSchema,
   CreateCustomFieldSchema,
   WhiteLabelBrandingSchema,
   VerifyCustomDomainSchema,
 } from '@businessos/shared';
+import { getRequestIsolationContext } from '../../common/context/request-context';
 
 export class TenantController {
   public static async getContext(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -41,7 +44,11 @@ export class TenantController {
 
   public static async getBranches(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const branches = await TenantService.getBranches(req.tenantContext!.tenantId);
+      const iso = getRequestIsolationContext();
+      const branches = await TenantService.getBranches(
+        req.tenantContext!.tenantId,
+        iso?.assignedBranchIds || []
+      );
       sendSuccess(res, branches);
     } catch (err) {
       next(err);
@@ -53,6 +60,48 @@ export class TenantController {
       const validated = CreateBranchSchema.parse(req.body);
       const branch = await TenantService.createBranch(req.tenantContext!.tenantId, validated);
       sendCreated(res, branch, 'Branch created successfully');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async updateBranch(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const validated = UpdateBranchSchema.parse(req.body);
+      const branch = await TenantService.updateBranch(req.tenantContext!.tenantId, req.params.branchId, validated);
+      sendSuccess(res, branch, 'Branch updated successfully');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async deactivateBranch(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const branch = await TenantService.deactivateBranch(req.tenantContext!.tenantId, req.params.branchId);
+      sendSuccess(res, branch, 'Branch deactivated');
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async getBranchesOverview(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const overview = await TenantService.getBranchesOverview(req.tenantContext!.tenantId);
+      sendSuccess(res, overview);
+    } catch (err) {
+      next(err);
+    }
+  }
+
+  public static async assignMemberBranches(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const validated = AssignMemberBranchesSchema.parse(req.body);
+      const updated = await TenantService.assignMemberBranches(
+        req.tenantContext!.tenantId,
+        req.params.membershipId,
+        validated
+      );
+      sendSuccess(res, updated, 'Member branch access updated');
     } catch (err) {
       next(err);
     }

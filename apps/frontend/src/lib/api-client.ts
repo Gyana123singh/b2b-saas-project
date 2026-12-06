@@ -41,8 +41,12 @@ apiClient.interceptors.response.use(
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
       const { tokens, refreshTokens, logout } = useAuthStore.getState();
+      const isRealJwt =
+        typeof tokens?.accessToken === 'string' &&
+        tokens.accessToken.split('.').length === 3 &&
+        !tokens.accessToken.startsWith('demo-');
 
-      if (tokens?.refreshToken) {
+      if (isRealJwt && tokens?.refreshToken) {
         try {
           const res = await axios.post(`${API_BASE_URL}/auth/refresh`, {
             refreshToken: tokens.refreshToken,

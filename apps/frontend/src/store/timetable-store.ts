@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   cellKey,
   CreateTimetableConfigSchema,
@@ -1253,7 +1254,8 @@ export const useTimetableStore = create<TimetableStoreState>()(
     }),
     {
       name: 'businessos-web-timetable-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-web-timetable-v1')),
     },
   ),
 );
+registerBranchStore(useTimetableStore);

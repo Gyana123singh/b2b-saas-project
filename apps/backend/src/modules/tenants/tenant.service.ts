@@ -5,6 +5,8 @@ import { BranchModel } from '../../database/models/branch.model';
 import { TenantMembershipModel } from '../../database/models/tenant-membership.model';
 import { UserModel } from '../../database/models/user.model';
 import { CustomFieldModel } from '../../database/models/custom-field.model';
+import { StaffProfileModel } from '../../database/models/staff-profile.model';
+import { ExpenseBillModel, StudentFeeAccountModel } from '../../database/models/finance.model';
 import { OutboxService } from '../../messaging/rabbitmq/outbox.service';
 import { PlanEntitlementService } from '../super-admin/plan-entitlement.service';
 import {
@@ -15,14 +17,18 @@ import {
 } from '../../common/errors/app-error';
 import { env } from '../../config/env';
 import {
+  AssignMemberBranchesSchema,
   UpdateTenantSchema,
   CreateBranchSchema,
+  UpdateBranchSchema,
   InviteMemberSchema,
   CreateCustomFieldSchema,
   WhiteLabelBrandingSchema,
+  IBranchOverviewItem,
   IWhiteLabelBranding,
   IPublicTenantResolution,
   IndustryType,
+  UserRole,
   formatOrganizationAddress,
   getCustomVisibleFields,
 } from '@businessos/shared';
@@ -212,8 +218,35 @@ export class TenantService {
     };
   }
 
-  public static async getBranches(tenantId: string) {
-    return BranchModel.find({ tenantId, isActive: true }).sort({ isMainBranch: -1, name: 1 });
+  public static async getBranches(tenantId: string, assignedBranchIds: string[] = []) {
+    let branches = await BranchModel.find({ tenantId, isActive: true }).sort({ isMainBranch: -1, name: 1 });
+    if (branches.length === 0) {
+      const tenant = await TenantModel.findById(tenantId);
+      if (tenant) {
+        const main = await BranchModel.create({
+          tenantId,
+          name: `${tenant.name} (Main HQ)`,
+          code: 'HQ-01',
+          isMainBranch: true,
+          isActive: true,
+          phone: tenant.organizationProfile?.supportPhone,
+          email: tenant.organizationProfile?.officialEmail,
+          address: {
+            line1: tenant.organizationProfile?.address?.line1 || '',
+            city: tenant.organizationProfile?.address?.city || 'Main Campus',
+            state: tenant.organizationProfile?.address?.state || '',
+            country: tenant.organizationProfile?.address?.country || 'India',
+            postalCode: tenant.organizationProfile?.address?.postalCode || '',
+          },
+        });
+        branches = [main];
+      }
+    }
+    if (assignedBranchIds.length > 0) {
+      const allowed = new Set(assignedBranchIds);
+      return branches.filter((b) => allowed.has(b._id.toString()));
+    }
+    return branches;
   }
 
   public static async createBranch(tenantId: string, input: z.infer<typeof CreateBranchSchema>) {
@@ -243,10 +276,180 @@ export class TenantService {
       await BranchModel.updateMany({ tenantId }, { isMainBranch: false });
     }
 
-    return BranchModel.create({
+    const {
+      managerEmail,
+      managerPassword,
+      managerFirstName,
+      managerLastName,
+      ...branchData
+    } = input;
+
+    if ((managerEmail && !managerPassword) || (!managerEmail && managerPassword)) {
+      throw new ValidationError('Both branch login email and password are required when provisioning a branch login.');
+    }
+
+    const branch = await BranchModel.create({
       tenantId,
-      ...input,
+      ...branchData,
+      email: branchData.email || managerEmail,
       code: input.code.toUpperCase(),
+    });
+
+    if (managerEmail && managerPassword) {
+      const normalizedEmail = managerEmail.trim().toLowerCase();
+      let managerUser = await UserModel.findOne({ email: normalizedEmail });
+      if (!managerUser) {
+        const passwordHash = await bcrypt.hash(managerPassword, env.PASSWORD_SALT_ROUNDS);
+        managerUser = await UserModel.create({
+          email: normalizedEmail,
+          passwordHash,
+          firstName: managerFirstName?.trim() || branch.name,
+          lastName: managerLastName?.trim() || 'Branch Admin',
+          phone: branch.phone,
+          isPlatformAdmin: false,
+          mustChangePassword: false,
+          isActive: true,
+        });
+      }
+
+      const existingMembership = await TenantMembershipModel.findOne({
+        tenantId,
+        userId: managerUser._id,
+      });
+      if (existingMembership) {
+        existingMembership.branchIds = [branch._id as any];
+        existingMembership.role = UserRole.TENANT_ADMIN;
+        existingMembership.isActive = true;
+        existingMembership.title = `${branch.name} Branch Admin`;
+        await existingMembership.save();
+      } else {
+        await TenantMembershipModel.create({
+          tenantId,
+          userId: managerUser._id,
+          role: UserRole.TENANT_ADMIN,
+          branchIds: [branch._id as any],
+          title: `${branch.name} Branch Admin`,
+          isActive: true,
+        });
+      }
+    }
+
+    return branch;
+  }
+
+  public static async updateBranch(tenantId: string, branchId: string, input: z.infer<typeof UpdateBranchSchema>) {
+    const branch = await BranchModel.findOne({ _id: branchId, tenantId });
+    if (!branch) throw new NotFoundError('Branch not found in this workspace');
+
+    if (input.code && input.code.toUpperCase() !== branch.code) {
+      const dup = await BranchModel.findOne({ tenantId, code: input.code.toUpperCase(), _id: { $ne: branchId } });
+      if (dup) throw new ConflictError(`Branch code ${input.code.toUpperCase()} already exists.`);
+    }
+
+    if (input.isActive === false && branch.isMainBranch) {
+      throw new ConflictError('Cannot deactivate the Main HQ branch. Assign another Main branch first.');
+    }
+
+    if (input.isMainBranch) {
+      await BranchModel.updateMany({ tenantId, _id: { $ne: branchId } }, { $set: { isMainBranch: false } });
+    }
+
+    const updated = await BranchModel.findOneAndUpdate(
+      { _id: branchId, tenantId },
+      {
+        $set: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.code !== undefined ? { code: input.code.toUpperCase() } : {}),
+          ...(input.isMainBranch !== undefined ? { isMainBranch: input.isMainBranch } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+          ...(input.phone !== undefined ? { phone: input.phone } : {}),
+          ...(input.email !== undefined ? { email: input.email || undefined } : {}),
+          ...(input.address ? { address: { ...(branch.address || {}), ...input.address } } : {}),
+        },
+      },
+      { new: true }
+    );
+    return updated;
+  }
+
+  public static async deactivateBranch(tenantId: string, branchId: string) {
+    const branch = await BranchModel.findOne({ _id: branchId, tenantId });
+    if (!branch) throw new NotFoundError('Branch not found');
+    if (branch.isMainBranch) {
+      throw new ConflictError('Cannot deactivate the Main HQ branch.');
+    }
+    return BranchModel.findOneAndUpdate({ _id: branchId, tenantId }, { $set: { isActive: false } }, { new: true });
+  }
+
+  public static async assignMemberBranches(
+    tenantId: string,
+    membershipId: string,
+    input: z.infer<typeof AssignMemberBranchesSchema>
+  ) {
+    const membership = await TenantMembershipModel.findOne({ _id: membershipId, tenantId, isActive: true });
+    if (!membership) throw new NotFoundError('Tenant member not found');
+
+    const cleanBranchIds = Array.from(new Set(input.branchIds || []));
+    if (cleanBranchIds.length > 0) {
+      const validBranches = await BranchModel.find({
+        _id: { $in: cleanBranchIds },
+        tenantId,
+        isActive: true,
+      });
+      if (validBranches.length !== cleanBranchIds.length) {
+        throw new ValidationError('One or more selected branches do not exist or are inactive.');
+      }
+    }
+
+    const updated = await TenantMembershipModel.findOneAndUpdate(
+      { _id: membershipId, tenantId },
+      { $set: { branchIds: cleanBranchIds } },
+      { new: true }
+    )
+      .populate('userId', 'firstName lastName email avatarUrl phone lastLoginAt')
+      .populate('branchIds', 'name code isMainBranch');
+
+    return updated;
+  }
+
+  public static async getBranchesOverview(tenantId: string): Promise<IBranchOverviewItem[]> {
+    const [branches, memberships, staffDocs, studentAccounts, expenseBills] = await Promise.all([
+      this.getBranches(tenantId),
+      TenantMembershipModel.find({ tenantId, isActive: true }),
+      StaffProfileModel.find({ tenantId }).setOptions({ tenantContext: { tenantId }, bypassBranchFilter: true }),
+      StudentFeeAccountModel.find({ tenantId }).setOptions({ tenantContext: { tenantId }, bypassBranchFilter: true }),
+      ExpenseBillModel.find({ tenantId, status: { $ne: 'REJECTED' } }).setOptions({
+        tenantContext: { tenantId },
+        bypassBranchFilter: true,
+      }),
+    ]);
+
+    return branches.map((b) => {
+      const bid = b._id.toString();
+      const matchesBranch = (docBranchId?: string | null) => {
+        if (!docBranchId) return Boolean(b.isMainBranch);
+        return String(docBranchId) === bid;
+      };
+
+      const membersCount = memberships.filter(
+        (m) => !m.branchIds || m.branchIds.length === 0 || m.branchIds.some((id) => id.toString() === bid)
+      ).length;
+      const staffCount = staffDocs.filter((s: any) => matchesBranch(s.branchId)).length;
+      const branchStudents = studentAccounts.filter((s: any) => matchesBranch(s.branchId || s.campusId));
+      const branchBills = expenseBills.filter((e: any) => matchesBranch(e.branchId));
+
+      return {
+        branchId: bid,
+        name: b.name,
+        code: b.code,
+        isMainBranch: Boolean(b.isMainBranch),
+        isActive: Boolean(b.isActive),
+        membersCount,
+        staffCount,
+        studentAccountsCount: branchStudents.length,
+        totalFeeCollected: branchStudents.reduce((sum: number, s: any) => sum + Number(s.totalCollected || 0), 0),
+        totalExpensesBooked: branchBills.reduce((sum: number, e: any) => sum + Number(e.netPayable || 0), 0),
+      };
     });
   }
 

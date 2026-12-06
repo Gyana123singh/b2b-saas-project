@@ -259,9 +259,13 @@ export default function MasterTenantLayout({ children }: { children: React.React
     user,
     activeTenant,
     activeMembership,
+    activeBranchId,
+    branchesByTenant,
     previewRoleId,
     switchIndustry,
     setUserRole,
+    setActiveBranch,
+    loadBranches,
     hydrateBranding,
     refreshTenantContextFromApi,
     logout,
@@ -282,8 +286,15 @@ export default function MasterTenantLayout({ children }: { children: React.React
     refreshTenantContextFromApi();
   }, [hydratePlans, hydrateBranding, refreshTenantContextFromApi]);
 
+  useEffect(() => {
+    if (isAuthenticated && activeTenant?.id) {
+      void loadBranches();
+    }
+  }, [isAuthenticated, activeTenant?.id, loadBranches]);
+
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false);
+  const [showBranchDropdown, setShowBranchDropdown] = useState(false);
   const [showRoleDropdown, setShowRoleDropdown] = useState(false);
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
@@ -820,6 +831,133 @@ export default function MasterTenantLayout({ children }: { children: React.React
               </kbd>
             </button>
 
+            {/* Multi-Branch Isolation Switcher */}
+            {(() => {
+              const allTenantBranches = (activeTenant?.id && branchesByTenant[activeTenant.id]) || [];
+              const assignedBranchIds = activeMembership?.branchIds || [];
+              const isOwnerRole =
+                currentRole === UserRole.TENANT_OWNER || currentRole === UserRole.SUPER_ADMIN;
+              const isBranchRestricted = !isOwnerRole && assignedBranchIds.length > 0;
+              const visibleBranches = isBranchRestricted
+                ? allTenantBranches.filter(
+                    (b) => assignedBranchIds.includes(b.id) || assignedBranchIds.includes(b.code)
+                  )
+                : allTenantBranches;
+              const isAllBranchOwner =
+                isOwnerRole || (currentRole === UserRole.TENANT_ADMIN && assignedBranchIds.length === 0);
+              const currentBranch = visibleBranches.find(
+                (b) => b.id === activeBranchId || b.code === activeBranchId
+              );
+              const branchLabel =
+                !activeBranchId || activeBranchId === 'ALL'
+                  ? isAllBranchOwner
+                    ? 'All Branches (HQ)'
+                    : visibleBranches[0]?.name || 'Main HQ'
+                  : currentBranch
+                  ? `${currentBranch.name} (${currentBranch.code})`
+                  : activeBranchId;
+
+              return (
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBranchDropdown(!showBranchDropdown);
+                      setShowRoleDropdown(false);
+                      setShowUserDropdown(false);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-surface-subtle hover:bg-surface-card text-xs font-semibold text-ink-primary transition"
+                    title="Switch isolated branch workspace"
+                  >
+                    <Building2 className="w-3.5 h-3.5 text-teal-700" />
+                    <span className="max-w-[150px] truncate">{branchLabel}</span>
+                    {isBranchRestricted && <Lock className="w-3 h-3 text-amber-600" />}
+                    <ChevronDown className="w-3.5 h-3.5 text-ink-muted" />
+                  </button>
+
+                  {showBranchDropdown && (
+                    <div className="absolute right-0 mt-2 w-72 bg-surface-card rounded-2xl border border-line shadow-xl z-40 p-2">
+                      <div className="px-2.5 py-1.5 border-b border-line mb-1.5 flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+                          Branch Data Isolation
+                        </span>
+                        <span className="text-[10px] font-mono text-teal-700 font-semibold">
+                          {visibleBranches.length} Branch{visibleBranches.length === 1 ? '' : 'es'}
+                        </span>
+                      </div>
+
+                      {isAllBranchOwner && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveBranch('ALL');
+                            setShowBranchDropdown(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center justify-between transition ${
+                            !activeBranchId || activeBranchId === 'ALL'
+                              ? 'bg-teal-50 text-teal-800 font-bold'
+                              : 'hover:bg-surface-subtle text-ink-primary'
+                          }`}
+                        >
+                          <div>
+                            <div>All Branches (Consolidated HQ)</div>
+                            <div className="text-[10px] text-ink-muted font-normal">
+                              Owner cross-branch visibility
+                            </div>
+                          </div>
+                          {(!activeBranchId || activeBranchId === 'ALL') && (
+                            <Check className="w-3.5 h-3.5 text-teal-700" />
+                          )}
+                        </button>
+                      )}
+
+                      <div className="max-h-56 overflow-y-auto space-y-0.5 mt-1">
+                        {visibleBranches.map((b) => {
+                          const isSelected = activeBranchId === b.id || activeBranchId === b.code;
+                          return (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveBranch(b.id);
+                                setShowBranchDropdown(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-2 rounded-xl text-xs flex items-center justify-between transition ${
+                                isSelected
+                                  ? 'bg-primary-soft text-primary font-bold'
+                                  : 'hover:bg-surface-subtle text-ink-primary'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate">{b.name}</div>
+                                <div className="text-[10px] font-mono text-ink-muted">
+                                  {b.code} {b.isMainBranch ? '• Main HQ' : '• Isolated Branch'}
+                                </div>
+                              </div>
+                              {isSelected && <Check className="w-3.5 h-3.5 text-primary shrink-0" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {isAllBranchOwner && (
+                        <div className="border-t border-line mt-1.5 pt-1.5">
+                          <Link
+                            href="/branches"
+                            onClick={() => setShowBranchDropdown(false)}
+                            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-primary hover:bg-surface-subtle transition"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Add / Manage Branches</span>
+                          </Link>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Industry-Aware Role Switcher Pill with Full Isolation Support */}
             <div className="relative">
               <button
@@ -1059,7 +1197,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
               isSuperAdmin={isSuperAdmin}
             />
           ) : isRoutePermitted ? (
-            children
+            <div key={`${activeTenant?.id || 't'}:${activeBranchId || 'HQ-01'}`}>{children}</div>
           ) : (
             <RoleAccessGate
               activeRole={activeRoleObj}

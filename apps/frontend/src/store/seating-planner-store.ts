@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   buildSeatsForTable,
   canDeletePhysicalRoom,
@@ -737,7 +738,8 @@ export const useSeatingPlannerStore = create<SeatingPlannerStoreState>()(
     }),
     {
       name: 'businessos-seating-planner-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-seating-planner-v1')),
     }
   )
 );
+registerBranchStore(useSeatingPlannerStore);

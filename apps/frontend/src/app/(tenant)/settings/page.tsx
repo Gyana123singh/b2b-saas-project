@@ -33,6 +33,8 @@ import {
   resolveTenantEntitlements,
   WhiteLabelBrandingSchema,
 } from '@businessos/shared';
+import { apiClient } from '@/lib/api-client';
+import { hasRealBackendJwt } from '@/lib/hrms-api';
 import { useAuthStore } from '@/store/auth-store';
 import { useSubscriptionStore } from '@/store/subscription-store';
 import {
@@ -59,6 +61,13 @@ const SCOPE_OPTIONS: { key: CustomBrandFieldScope; label: string }[] = [
 export default function SettingsPage() {
   const {
     activeTenant,
+    activeBranchId,
+    branchesByTenant,
+    loadBranches,
+    createBranch,
+    updateBranch,
+    deactivateBranch,
+    setActiveBranch,
     hydrateBranding,
     updateTenantBranding,
     updateOrganizationProfile,
@@ -68,11 +77,7 @@ export default function SettingsPage() {
   const { plans, hydrate: hydratePlans } = useSubscriptionStore();
 
   const [tab, setTab] = useState<'WORKSPACE' | 'BRANDING' | 'LOGIN_PAGE' | 'ACADEMIC_TIMETABLE'>('BRANDING');
-  const [branches, setBranches] = useState([
-    { id: 'BR-1', name: 'HQ - Main Branch', code: 'HQ', isMain: true, address: 'Ocean Drive, Sector 4' },
-    { id: 'BR-2', name: 'West Branch Office', code: 'WST', isMain: false, address: 'Westside Commerce Blvd' },
-    { id: 'BR-3', name: 'Central Administrative Block', code: 'CAB', isMain: false, address: 'Knowledge Park Ring Road' },
-  ]);
+  const branches = (activeTenant?.id && branchesByTenant[activeTenant.id]) || [];
 
   const resolvedBranding = resolveTenantBranding(activeTenant);
   const entitlements =
@@ -129,7 +134,8 @@ export default function SettingsPage() {
   useEffect(() => {
     hydratePlans();
     hydrateBranding();
-  }, [hydratePlans, hydrateBranding]);
+    void loadBranches();
+  }, [hydratePlans, hydrateBranding, loadBranches]);
 
   useEffect(() => {
     const nextBrand = resolveTenantBranding(activeTenant);
@@ -1374,62 +1380,26 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="pt-6 border-t border-slate-100">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-bold text-slate-900 text-sm flex items-center space-x-2">
-                  <MapPin className="w-4 h-4 text-blue-600" />
-                  <span>
-                    Operating Branches ({branches.length} / {entitlements.quotas.maxBranches})
-                  </span>
-                </h3>
-                <button
-                  onClick={() => {
-                    if (branches.length >= entitlements.quotas.maxBranches) {
-                      setErrorBanner(
-                        `Branch limit (${entitlements.quotas.maxBranches}) reached for plan ${entitlements.planName}.`
-                      );
-                      return;
-                    }
-                    const name = prompt('Enter new branch name:');
-                    if (name) {
-                      setBranches([
-                        ...branches,
-                        {
-                          id: `BR-${branches.length + 1}`,
-                          name,
-                          code: name.substring(0, 3).toUpperCase(),
-                          isMain: false,
-                          address: orgForm.address?.city || 'New Location',
-                        },
-                      ]);
-                    }
-                  }}
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800"
+            <div className="pt-6 border-t border-slate-100 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-bold text-slate-900 text-sm flex items-center space-x-2">
+                    <MapPin className="w-4 h-4 text-blue-600" />
+                    <span>
+                      Operating Branches ({branches.length} / {entitlements.quotas.maxBranches})
+                    </span>
+                  </h3>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Create isolated branches, switch active branch scope, and assign staff access in the dedicated Branches module.
+                  </p>
+                </div>
+                <Link
+                  href="/branches"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition"
                 >
-                  + Add Branch
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                {branches.map((b) => (
-                  <div
-                    key={b.id}
-                    className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <span className="font-bold text-slate-900 text-xs">{b.name}</span>
-                        {b.isMain && (
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">
-                            Main HQ
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{b.address}</p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-slate-400">{b.code}</span>
-                  </div>
-                ))}
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Open Branches Module →</span>
+                </Link>
               </div>
             </div>
           </div>

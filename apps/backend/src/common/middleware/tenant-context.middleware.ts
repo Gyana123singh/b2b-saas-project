@@ -1,9 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
+import mongoose from 'mongoose';
 import { ForbiddenError, UnauthorizedError, NotFoundError } from '../errors/app-error';
 import { TenantMembershipModel } from '../../database/models/tenant-membership.model';
 import { TenantModel } from '../../database/models/tenant.model';
 import { RoleModel } from '../../database/models/role.model';
+import { BranchModel } from '../../database/models/branch.model';
 import { PlanEntitlementService } from '../../modules/super-admin/plan-entitlement.service';
+import { requestContextStorage } from '../context/request-context';
 import { TenantStatus, UserRole, IPermission, ITenantEntitlements } from '@businessos/shared';
 
 export interface TenantContext {
@@ -76,17 +79,44 @@ export async function tenantContextMiddleware(
     return next(new ForbiddenError('Tenant account has been archived'));
   }
 
-  // 4. Branch access evaluation
-  const targetBranchId = req.headers['x-branch-id'] as string | undefined;
-  if (targetBranchId && membership.branchIds && membership.branchIds.length > 0) {
-    const hasBranchAccess = membership.branchIds.some(
-      (bId) => bId.toString() === targetBranchId
-    );
-    if (!hasBranchAccess) {
-      return next(
-        new ForbiddenError('Access denied: You do not have permission for the requested branch')
-      );
+  // 4. Branch access evaluation & strict lock for branch-assigned staff
+  const rawHeaderBranch = (req.headers['x-branch-id'] as string | undefined)?.trim();
+  const requestedBranchId = rawHeaderBranch && rawHeaderBranch !== 'ALL' ? rawHeaderBranch : undefined;
+  const assignedBranchIds = (membership.branchIds || []).map((bId) => bId.toString());
+  const isAllBranchAdmin =
+    (membership.role === UserRole.TENANT_OWNER || membership.role === UserRole.TENANT_ADMIN) &&
+    assignedBranchIds.length === 0;
+
+  let effectiveBranchId = requestedBranchId;
+  if (assignedBranchIds.length > 0) {
+    if (effectiveBranchId) {
+      const hasBranchAccess = assignedBranchIds.includes(effectiveBranchId);
+      if (!hasBranchAccess) {
+        return next(
+          new ForbiddenError('Access denied: You do not have permission for the requested branch')
+        );
+      }
+    } else {
+      // Branch-restricted member cannot bypass branch isolation by omitting X-Branch-Id
+      effectiveBranchId = assignedBranchIds[0];
     }
+  } else if (!isAllBranchAdmin && !effectiveBranchId) {
+    // Non-owner/admin without explicit branch assignment defaults to tenant Main Branch if present
+    const mainBranch = await BranchModel.findOne({ tenantId: tenant._id, isMainBranch: true, isActive: true });
+    if (mainBranch) effectiveBranchId = mainBranch._id.toString();
+  }
+
+  let isMainBranch = false;
+  if (effectiveBranchId) {
+    const branchQuery = mongoose.Types.ObjectId.isValid(effectiveBranchId)
+      ? { _id: effectiveBranchId, tenantId: tenant._id, isActive: true }
+      : { code: effectiveBranchId.toUpperCase(), tenantId: tenant._id, isActive: true };
+    const branchDoc = await BranchModel.findOne(branchQuery);
+    if (!branchDoc) {
+      return next(new ForbiddenError('Requested branch does not exist or is inactive for this workspace'));
+    }
+    effectiveBranchId = branchDoc._id.toString();
+    isMainBranch = Boolean(branchDoc.isMainBranch);
   }
 
   // 5. Resolve Permissions
@@ -103,15 +133,27 @@ export async function tenantContextMiddleware(
   // 6. Resolve Subscription Plan Entitlements
   const entitlements = await PlanEntitlementService.resolveForTenant(tenant);
 
-  // 7. Bind validated context
+  // 7. Bind validated context + AsyncLocalStorage isolation scope
+  const tenantIdStr = tenant._id.toString();
   req.tenantContext = {
-    tenantId: tenant._id.toString(),
-    branchId: targetBranchId,
+    tenantId: tenantIdStr,
+    branchId: effectiveBranchId,
     userId: req.user.userId,
     role: membership.role,
     permissions,
     entitlements,
   };
 
-  next();
+  requestContextStorage.run(
+    {
+      tenantId: tenantIdStr,
+      branchId: effectiveBranchId,
+      isMainBranch,
+      userId: req.user.userId,
+      role: membership.role,
+      assignedBranchIds,
+      isAllBranchAdmin,
+    },
+    () => next()
+  );
 }

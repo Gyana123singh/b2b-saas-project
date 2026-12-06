@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
+import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
 import {
   allocatePaymentAcrossInvoices,
   autoMatchBankStatement,
@@ -3639,7 +3640,7 @@ export const useFinanceStore = create<FinanceStoreState>()(
     }),
     {
       name: 'businessos-unified-finance-v1',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createBranchScopedStorage('businessos-unified-finance-v1')),
       partialize: (state) => ({
         settings: state.settings,
         glAccounts: state.glAccounts,
@@ -3687,6 +3688,7 @@ export const useFinanceStore = create<FinanceStoreState>()(
     }
   )
 );
+registerBranchStore(useFinanceStore);
 
 function formatINRSimple(amount: number, currency: CurrencyCode): string {
   return currency === 'INR' ? `₹${amount.toLocaleString('en-IN')}` : `$${amount.toLocaleString('en-US')}`;

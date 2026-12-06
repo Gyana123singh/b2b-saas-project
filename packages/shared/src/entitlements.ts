@@ -27,6 +27,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: ISubscriptionPlan[] = [
     allowedModules: [
       'dashboard',
       'portal',
+      'branches',
       'settings',
       'students',
       'attendance',
@@ -83,6 +84,7 @@ export const DEFAULT_SUBSCRIPTION_PLANS: ISubscriptionPlan[] = [
     allowedModules: [
       'dashboard',
       'portal',
+      'branches',
       'settings',
       'students',
       'attendance',

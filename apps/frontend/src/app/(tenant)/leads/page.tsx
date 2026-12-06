@@ -916,9 +916,6 @@ export default function LeadsManagementPage() {
                       <h3 className="text-xs font-bold uppercase tracking-wider text-ink-secondary">
                         {activeTenant?.industry || 'Real Estate'} Custom Attributes
                       </h3>
-                      <Link href="/customization" className="text-[11px] text-primary hover:underline font-semibold">
-                        Edit Schema
-                      </Link>
                     </div>
                     <div className="grid grid-cols-2 gap-3 text-xs">
                       {Object.entries(activeLead.customFields).map(([key, val]) => (
