@@ -20,6 +20,7 @@ import {
   StaffProfileModel,
 } from '../../database/models/staff-profile.model';
 import { OutboxService } from '../../messaging/rabbitmq/outbox.service';
+import { getRequestIsolationContext } from '../../common/context/request-context';
 
 export interface StaffActorContext {
   tenantId: string;
@@ -87,9 +88,6 @@ export class StaffService {
     viewer?: StaffViewerScope
   ) {
     const query: any = { tenantId };
-    if (viewer?.branchId) {
-      query.branchId = viewer.branchId;
-    }
     if (filters?.category && filters.category !== 'ALL') {
       query.staffCategory = filters.category;
     }
@@ -162,11 +160,17 @@ export class StaffService {
       passwordUpdatedAt: new Date(),
     });
 
+    const reqCtx = getRequestIsolationContext();
+    const effectiveBranchId =
+      reqCtx?.branchId && reqCtx.branchId !== 'ALL' ? reqCtx.branchId : input.branchId;
+    const lockMemberToBranch =
+      Boolean(effectiveBranchId && effectiveBranchId !== 'HQ-01' && effectiveBranchId !== 'ALL');
+
     const membership = await TenantMembershipModel.create({
       tenantId: actor.tenantId,
       userId: user._id,
       role: input.baseRole,
-      branchIds: [],
+      branchIds: lockMemberToBranch ? [effectiveBranchId as any] : [],
       title: input.designation,
       isActive: input.accountStatus === 'ACTIVE',
     });
@@ -207,8 +211,8 @@ export class StaffService {
       previewRoleId: input.previewRoleId,
       designation: input.designation,
       department: input.department,
-      branchId: input.branchId,
-      branchName: input.branchName,
+      branchId: effectiveBranchId || input.branchId || 'HQ-01',
+      branchName: input.branchName || 'Main Campus',
       reportingManager: input.reportingManager,
       allowedModules: input.allowedModules,
 

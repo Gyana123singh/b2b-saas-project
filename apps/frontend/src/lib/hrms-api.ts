@@ -4,7 +4,9 @@ import { useAuthStore } from '@/store/auth-store';
 export function hasRealBackendJwt(): boolean {
   const token = useAuthStore.getState().tokens?.accessToken;
   return Boolean(
-    token &&
+    typeof token === 'string' &&
+      token.split('.').length === 3 &&
+      !token.startsWith('demo-') &&
       token !== 'demo-mock-access-token' &&
       token !== 'super-admin-env-session' &&
       token !== 'mock'

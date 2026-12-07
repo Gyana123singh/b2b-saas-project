@@ -127,8 +127,30 @@ export function createBranchScopedStorage(baseName: string): StateStorage {
     setItem: (name, value) => {
       if (typeof window === 'undefined') return;
       const { tenantId, branchId } = readCurrentBranchScope();
-      const scopedKey = `${name || baseName}::${tenantId}::${branchId}`;
-      window.localStorage.setItem(scopedKey, value);
+      const storePrefix = name || baseName;
+      const scopedKey = `${storePrefix}::${tenantId}::${branchId}`;
+      try {
+        window.localStorage.setItem(scopedKey, value);
+      } catch {
+        // Evict legacy unscoped keys and inactive tenant/branch caches when localStorage 5MB quota is tight
+        try {
+          const currentSuffix = `::${tenantId}::${branchId}`;
+          const keysToRemove: string[] = [];
+          for (let i = 0; i < window.localStorage.length; i += 1) {
+            const k = window.localStorage.key(i);
+            if (!k || k === AUTH_SESSION_STORAGE_KEY || k === scopedKey) continue;
+            if (k.startsWith('businessos-') && (!k.includes('::') || !k.endsWith(currentSuffix))) {
+              keysToRemove.push(k);
+            }
+          }
+          for (const k of keysToRemove) {
+            window.localStorage.removeItem(k);
+          }
+          window.localStorage.setItem(scopedKey, value);
+        } catch {
+          // Never crash in-memory Zustand state updates or API provisioning if localStorage is full
+        }
+      }
     },
     removeItem: (name) => {
       if (typeof window === 'undefined') return;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -94,19 +94,24 @@ export default function StaffFacultyCommandCenter({
   pageTitle,
   pageSubtitle,
 }: Props) {
-  const { user, activeTenant, activeMembership, previewRoleId, setUserRole } = useAuthStore();
+  const { user, activeTenant, activeMembership, activeBranchId, branchesByTenant, previewRoleId, setUserRole } = useAuthStore();
   const { buildings } = useWebCampusStore();
   const { classes } = useTimetableStore();
   const {
     profiles,
     mailDispatches,
     auditLogs,
-    createStaffOrFaculty,
+    hydrateStaffFromApi,
+    createStaffOrFacultyAsync,
     updateStaffProfile,
     resetStaffPassword,
     updateAccountStatus,
     resendWelcomeCredentialsMail,
   } = useStaffDirectoryStore();
+
+  useEffect(() => {
+    void hydrateStaffFromApi();
+  }, [hydrateStaffFromApi]);
 
   const tenantId = activeTenant?.id || 'tenant-rc';
   const industry = activeTenant?.industry || IndustryType.RESIDENTIAL_COLLEGE;
@@ -136,6 +141,7 @@ export default function StaffFacultyCommandCenter({
 
   // Modals / Drawers
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardError, setWizardError] = useState<string | null>(null);
   const [wizardTab, setWizardTab] = useState<WizardTab>('identity');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [inspectProfile, setInspectProfile] = useState<IStaffFacultyProfile | null>(null);
@@ -183,8 +189,14 @@ export default function StaffFacultyCommandCenter({
       previewRoleId: defaultRole?.id || 'RC_TEACHER',
       designation: defaultCategory === 'TEACHING_FACULTY' ? 'Assistant Professor' : 'Staff Officer',
       department: defaultCategory === 'TEACHING_FACULTY' ? 'Physics & Applied Sciences' : 'Administration',
-      branchId: 'HQ-01',
-      branchName: activeTenant?.settings?.branch || 'Main Campus',
+      branchId:
+        activeBranchId && activeBranchId !== 'ALL'
+          ? activeBranchId
+          : (branchesByTenant[tenantId]?.find((b) => b.isMainBranch)?.id || 'HQ-01'),
+      branchName:
+        branchesByTenant[tenantId]?.find((b) => b.id === activeBranchId || b.code === activeBranchId)?.name ||
+        activeTenant?.settings?.branch ||
+        'Main Campus',
       reportingManager: 'Dr. Alistair Vance (Principal / Owner)',
 
       qualification: 'M.Sc., B.Ed.',
@@ -331,6 +343,7 @@ export default function StaffFacultyCommandCenter({
     setEditingId(null);
     setWizardTab('identity');
     setForm(fresh);
+    setWizardError(null);
     setWizardOpen(true);
   };
 
@@ -414,26 +427,60 @@ export default function StaffFacultyCommandCenter({
       sendWelcomeMail: false,
       accountStatus: p.accountStatus,
     });
+    setWizardError(null);
     setWizardOpen(true);
   };
 
-  const handleSaveWizard = (e: React.FormEvent) => {
+  const handleSaveWizard = async (e: React.FormEvent) => {
     e.preventDefault();
+    setWizardError(null);
     if (!editingId) {
+      if (!form.firstName.trim() || form.firstName.trim().length < 2) {
+        setWizardTab('identity');
+        const msg = 'First Name is required (at least 2 characters).';
+        setWizardError(msg);
+        showNotice(false, msg);
+        return;
+      }
+      if (!form.lastName.trim()) {
+        setWizardTab('identity');
+        const msg = 'Last Name is required.';
+        setWizardError(msg);
+        showNotice(false, msg);
+        return;
+      }
+      if (!form.workEmail.trim() || !form.workEmail.includes('@')) {
+        setWizardTab('identity');
+        const msg = 'Valid Work Login Email is required.';
+        setWizardError(msg);
+        showNotice(false, msg);
+        return;
+      }
+      if (!form.phone.trim() || form.phone.trim().length < 7) {
+        setWizardTab('identity');
+        const msg = 'Valid Mobile Phone (at least 7 characters) is required.';
+        setWizardError(msg);
+        showNotice(false, msg);
+        return;
+      }
       if (!pwdEval.valid) {
         setWizardTab('credentials');
-        showNotice(false, 'Password must be >= 8 characters with uppercase, lowercase, and numeric digit.');
+        const msg = 'Password must be >= 8 characters with uppercase, lowercase, and numeric digit (see Section 4).';
+        setWizardError(msg);
+        showNotice(false, msg);
         return;
       }
       if (form.confirmPassword !== form.password) {
         setWizardTab('credentials');
-        showNotice(false, 'Password and Confirm Password do not match.');
+        const msg = 'Password and Confirm Password do not match.';
+        setWizardError(msg);
+        showNotice(false, msg);
         return;
       }
       const selectedRoleDef = availableIndustryRoles.find((r) => r.id === form.previewRoleId);
       const selectedBuilding = buildings.find((b) => b.id === form.hostelBuildingId);
 
-      const res = createStaffOrFaculty(
+      const res = await createStaffOrFacultyAsync(
         {
           employeeCode: form.employeeCode.trim() || undefined,
           firstName: form.firstName.trim(),
@@ -525,7 +572,9 @@ export default function StaffFacultyCommandCenter({
       );
 
       if (!res.ok || !res.profile) {
-        showNotice(false, res.error || 'Failed to provision staff account.');
+        const msg = res.error || 'Failed to provision staff account.';
+        setWizardError(msg);
+        showNotice(false, msg);
         return;
       }
 
@@ -613,7 +662,9 @@ export default function StaffFacultyCommandCenter({
       );
 
       if (!res.ok) {
-        showNotice(false, res.error || 'Update failed.');
+        const msg = res.error || 'Update failed.';
+        setWizardError(msg);
+        showNotice(false, msg);
         return;
       }
       setWizardOpen(false);
@@ -1229,7 +1280,19 @@ export default function StaffFacultyCommandCenter({
               ))}
             </div>
 
-            <form onSubmit={handleSaveWizard} className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+            <form noValidate onSubmit={handleSaveWizard} className="flex-1 overflow-y-auto p-6 space-y-5 text-xs">
+              {wizardError && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-center justify-between gap-2">
+                  <span>{wizardError}</span>
+                  <button
+                    type="button"
+                    onClick={() => setWizardError(null)}
+                    className="text-rose-600 hover:text-rose-900"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              )}
               {/* TAB 1: IDENTITY & ROLE */}
               {wizardTab === 'identity' && (
                 <div className="space-y-4">
@@ -1866,7 +1929,7 @@ export default function StaffFacultyCommandCenter({
                   className="px-6 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold shadow-sm flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>{editingId ? 'Save Updated Profile' : 'Provision Account & Dispatch Mail'}</span>
+                  <span>{editingId ? 'Save Updated Profile' : 'Create Staff'}</span>
                 </button>
               </div>
             </form>

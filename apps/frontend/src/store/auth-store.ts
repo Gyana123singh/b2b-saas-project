@@ -317,45 +317,96 @@ export const useAuthStore = create<AuthState>()(
           user: state.user ? { ...state.user, ...patch } : state.user,
         })),
 
-      setSession: (session) =>
-        set((state) => {
-          const nextTenant = session.activeTenant || DEFAULT_TENANT_PAIR.tenant;
-          const nextMembership = session.activeMembership || DEFAULT_TENANT_PAIR.membership;
-          const roles = INDUSTRY_ROLES[nextTenant.industry] || [];
-          const resolvedRoleId =
-            session.previewRoleId !== undefined
-              ? session.previewRoleId
-              : roles.find((r) => r.baseRole === nextMembership.role)?.id || roles[0]?.id || null;
+      setSession: (session) => {
+        const currentState = get();
+        const nextTenant = session.activeTenant || DEFAULT_TENANT_PAIR.tenant;
+        const nextMembership = session.activeMembership || DEFAULT_TENANT_PAIR.membership;
+        const roles = INDUSTRY_ROLES[nextTenant.industry] || [];
+        const resolvedRoleId =
+          session.previewRoleId !== undefined
+            ? session.previewRoleId
+            : roles.find((r) => r.baseRole === nextMembership.role)?.id || roles[0]?.id || null;
 
-          const baseAvailable = session.availableTenants?.length
-            ? session.availableTenants
-            : state.availableTenants.length
-              ? state.availableTenants
-              : ALL_DEMO_TENANTS;
+        const baseAvailable = session.availableTenants?.length
+          ? session.availableTenants
+          : currentState.availableTenants.length
+            ? currentState.availableTenants
+            : ALL_DEMO_TENANTS;
 
-          const exists = baseAvailable.some((p) => p.tenant.id === nextTenant.id);
-          const nextAvailable = exists
-            ? baseAvailable.map((p) => (p.tenant.id === nextTenant.id ? { tenant: nextTenant, membership: nextMembership } : p))
-            : [{ tenant: nextTenant, membership: nextMembership }, ...baseAvailable];
+        const exists = baseAvailable.some((p) => p.tenant.id === nextTenant.id);
+        const nextAvailable = exists
+          ? baseAvailable.map((p) => (p.tenant.id === nextTenant.id ? { tenant: nextTenant, membership: nextMembership } : p))
+          : [{ tenant: nextTenant, membership: nextMembership }, ...baseAvailable];
 
-          return {
-            user: session.user,
-            tokens: session.tokens || { accessToken: 'demo-mock-access-token', refreshToken: 'demo-mock-refresh-token', expiresIn: 3600 },
-            activeTenant: session.user.isPlatformAdmin ? session.activeTenant || null : nextTenant,
-            activeMembership: session.user.isPlatformAdmin ? session.activeMembership : nextMembership,
-            availableTenants: nextAvailable,
-            isAuthenticated: true,
-            previewRoleId: session.user.isPlatformAdmin ? null : resolvedRoleId,
-          };
-        }),
+        const assignedBranchIds = (nextMembership.branchIds || []).filter(Boolean);
+        const isOwnerRole =
+          nextMembership.role === UserRole.TENANT_OWNER ||
+          nextMembership.role === UserRole.SUPER_ADMIN;
+        const resolvedBranchId =
+          !isOwnerRole && assignedBranchIds.length > 0
+            ? assignedBranchIds[0]
+            : assignedBranchIds.length > 0
+            ? assignedBranchIds[0]
+            : isOwnerRole
+            ? currentState.activeTenant?.id === nextTenant.id && currentState.activeBranchId
+              ? currentState.activeBranchId
+              : 'HQ-01'
+            : 'HQ-01';
 
-  setActiveTenant: (tenant, membership) =>
+        const tenantBranches = currentState.branchesByTenant[nextTenant.id] || [];
+        const targetBranch = tenantBranches.find(
+          (b) => b.id === resolvedBranchId || b.code === resolvedBranchId
+        );
+        const isMainBranch =
+          resolvedBranchId === 'HQ-01' ||
+          resolvedBranchId === 'ALL' ||
+          Boolean(targetBranch?.isMainBranch);
+
+        setActiveBranchScope({
+          tenantId: nextTenant.id,
+          branchId: resolvedBranchId,
+          isMainBranch,
+        });
+
+        set({
+          user: session.user,
+          tokens: session.tokens || { accessToken: 'demo-mock-access-token', refreshToken: 'demo-mock-refresh-token', expiresIn: 3600 },
+          activeTenant: session.user.isPlatformAdmin ? session.activeTenant || null : nextTenant,
+          activeMembership: session.user.isPlatformAdmin ? session.activeMembership : nextMembership,
+          activeBranchId: session.user.isPlatformAdmin ? null : resolvedBranchId,
+          availableTenants: nextAvailable,
+          isAuthenticated: true,
+          previewRoleId: session.user.isPlatformAdmin ? null : resolvedRoleId,
+        });
+
+        if (!session.user.isPlatformAdmin) {
+          rehydrateAllBranchStores();
+        }
+      },
+
+  setActiveTenant: (tenant, membership) => {
+    const assigned = (membership.branchIds || []).filter(Boolean);
+    const resolvedBranchId = assigned.length > 0 ? assigned[0] : 'HQ-01';
+    const tenantBranches = get().branchesByTenant[tenant.id] || [];
+    const targetBranch = tenantBranches.find(
+      (b) => b.id === resolvedBranchId || b.code === resolvedBranchId
+    );
+    setActiveBranchScope({
+      tenantId: tenant.id,
+      branchId: resolvedBranchId,
+      isMainBranch:
+        resolvedBranchId === 'HQ-01' ||
+        resolvedBranchId === 'ALL' ||
+        Boolean(targetBranch?.isMainBranch),
+    });
     set({
       activeTenant: tenant,
       activeMembership: membership,
-      activeBranchId: null,
+      activeBranchId: resolvedBranchId,
       previewRoleId: null,
-    }),
+    });
+    rehydrateAllBranchStores();
+  },
 
   switchIndustry: (industry: IndustryType) => {
     if (!get().user?.isPlatformAdmin) {
@@ -541,6 +592,25 @@ export const useAuthStore = create<AuthState>()(
               ],
             },
           }));
+          if (input.managerEmail && input.managerPassword) {
+            registerLocalAccountCredential({
+              email: input.managerEmail.trim(),
+              password: input.managerPassword,
+              firstName: input.managerFirstName?.trim() || created.name,
+              lastName: input.managerLastName?.trim() || 'Branch Admin',
+              tenant: activeTenant,
+              membership: {
+                id: `mem-branch-${created.id}`,
+                tenantId,
+                userId: `usr-branch-${created.id}`,
+                role: UserRole.TENANT_ADMIN,
+                branchIds: [created.id],
+                title: `${created.name} Branch Admin`,
+                isActive: true,
+                joinedAt: new Date().toISOString(),
+              },
+            });
+          }
           return { ok: true, branch: created };
         }
       } catch (err: any) {

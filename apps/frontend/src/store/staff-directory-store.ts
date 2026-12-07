@@ -1,6 +1,10 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
+import { apiClient } from '@/lib/api-client';
+import { hasRealBackendJwt } from '@/lib/hrms-api';
+import { registerLocalAccountCredential } from '@/lib/unified-auth';
+import { useAuthStore } from './auth-store';
 import {
   buildOnboardingCredentialEmail,
   canManageStaffProvisioning,
@@ -581,6 +585,27 @@ export interface StaffDirectoryStoreState {
     plainPassword?: string;
   };
 
+  hydrateStaffFromApi: () => Promise<void>;
+  createStaffOrFacultyAsync: (
+    rawInput: z.input<typeof CreateStaffFacultySchema>,
+    actor: {
+      tenantId: string;
+      tenantName: string;
+      workspaceDomain: string;
+      actorName: string;
+      actorEmail: string;
+      baseRole: UserRole | string;
+      previewRoleId?: string | null;
+      portalPath?: string;
+    }
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    profile?: IStaffFacultyProfile;
+    mailDispatch?: IStaffMailDispatch;
+    plainPassword?: string;
+  }>;
+
   updateStaffProfile: (
     staffId: string,
     patch: z.infer<typeof UpdateStaffFacultySchema>,
@@ -667,7 +692,8 @@ export const useStaffDirectoryStore = create<StaffDirectoryStoreState>()(
         const parsed = CreateStaffFacultySchema.safeParse(rawInput);
         if (!parsed.success) {
           const firstIssue = parsed.error.issues[0];
-          return { ok: false, error: firstIssue?.message || 'Invalid staff onboarding fields.' };
+          const fieldLabel = firstIssue?.path?.length ? `${firstIssue.path.join('.')}: ` : '';
+          return { ok: false, error: `${fieldLabel}${firstIssue?.message || 'Invalid staff onboarding fields.'}` };
         }
         const input = parsed.data;
         const cleanEmail = input.workEmail.toLowerCase().trim();
@@ -922,6 +948,28 @@ export const useStaffDirectoryStore = create<StaffDirectoryStoreState>()(
           mailDispatches: mailDispatch ? [mailDispatch, ...s.mailDispatches] : s.mailDispatches,
           auditLogs: [audit, ...s.auditLogs],
         }));
+
+        const activeTenantObj = useAuthStore.getState().activeTenant;
+        if (activeTenantObj && activeTenantObj.id === actor.tenantId) {
+          const staffBranchId = input.branchId || 'HQ-01';
+          registerLocalAccountCredential({
+            email: cleanEmail,
+            password: input.password,
+            firstName: input.firstName,
+            lastName: input.lastName,
+            tenant: activeTenantObj,
+            membership: {
+              id: `mem-${staffId}`,
+              tenantId: actor.tenantId,
+              userId,
+              role: input.baseRole,
+              branchIds: input.baseRole === UserRole.TENANT_OWNER ? [] : [staffBranchId],
+              title: input.designation,
+              isActive: input.accountStatus === 'ACTIVE',
+              joinedAt: ts,
+            },
+          });
+        }
 
         return { ok: true, profile, mailDispatch, plainPassword: input.password };
       },
@@ -1199,6 +1247,96 @@ export const useStaffDirectoryStore = create<StaffDirectoryStoreState>()(
           ],
         }));
         return { ok: true, matched: true, profile: found };
+      },
+
+      hydrateStaffFromApi: async () => {
+        if (!hasRealBackendJwt()) return;
+        try {
+          const res = await apiClient.get<{ success: boolean; data: any[] }>('/staff');
+          if (res.data?.success && Array.isArray(res.data.data)) {
+            const mapped: IStaffFacultyProfile[] = res.data.data.map((doc) => ({
+              ...doc,
+              id: doc._id?.toString() || doc.id,
+              tenantId: doc.tenantId?.toString() || doc.tenantId,
+              userId: doc.userId?.toString() || doc.userId,
+              membershipId: doc.membershipId?.toString() || doc.membershipId,
+            }));
+            set({ profiles: mapped });
+          }
+        } catch {
+          // Non-blocking fallback to persisted branch store
+        }
+      },
+
+      createStaffOrFacultyAsync: async (rawInput, actor) => {
+        if (!hasRealBackendJwt()) {
+          return get().createStaffOrFaculty(rawInput, actor);
+        }
+        const parsed = CreateStaffFacultySchema.safeParse(rawInput);
+        if (!parsed.success) {
+          const firstIssue = parsed.error.issues[0];
+          const fieldLabel = firstIssue?.path?.length ? `${firstIssue.path.join('.')}: ` : '';
+          return { ok: false, error: `${fieldLabel}${firstIssue?.message || 'Invalid staff onboarding fields.'}` };
+        }
+        try {
+          const res = await apiClient.post<{
+            success: boolean;
+            data: { profile: any; mailDispatch?: any };
+          }>('/staff', parsed.data);
+          if (res.data?.success && res.data.data?.profile) {
+            const p = res.data.data.profile;
+            const createdProfile: IStaffFacultyProfile = {
+              ...p,
+              id: p._id?.toString() || p.id,
+              tenantId: p.tenantId?.toString() || actor.tenantId,
+              userId: p.userId?.toString() || p.userId,
+              membershipId: p.membershipId?.toString() || p.membershipId,
+            };
+            const md = res.data.data.mailDispatch;
+            const mappedMail: IStaffMailDispatch | undefined = md
+              ? { ...md, id: md._id?.toString() || md.id }
+              : undefined;
+            set((s) => ({
+              profiles: [createdProfile, ...s.profiles.filter((x) => x.id !== createdProfile.id)],
+              mailDispatches: mappedMail ? [mappedMail, ...s.mailDispatches] : s.mailDispatches,
+            }));
+            const activeTenantObj = useAuthStore.getState().activeTenant;
+            if (activeTenantObj && activeTenantObj.id === actor.tenantId) {
+              registerLocalAccountCredential({
+                email: createdProfile.workEmail,
+                password: parsed.data.password,
+                firstName: createdProfile.firstName,
+                lastName: createdProfile.lastName,
+                tenant: activeTenantObj,
+                membership: {
+                  id: p.membershipId?.toString() || `mem-${createdProfile.id}`,
+                  tenantId: actor.tenantId,
+                  userId: createdProfile.userId,
+                  role: createdProfile.baseRole,
+                  branchIds:
+                    createdProfile.baseRole === UserRole.TENANT_OWNER
+                      ? []
+                      : [createdProfile.branchId || 'HQ-01'],
+                  title: createdProfile.designation,
+                  isActive: createdProfile.accountStatus === 'ACTIVE',
+                  joinedAt: createdProfile.createdAt || new Date().toISOString(),
+                },
+              });
+            }
+            return {
+              ok: true,
+              profile: createdProfile,
+              mailDispatch: mappedMail,
+              plainPassword: parsed.data.password,
+            };
+          }
+          return { ok: false, error: 'Unexpected response from staff provisioning API.' };
+        } catch (err: any) {
+          return {
+            ok: false,
+            error: err?.response?.data?.message || 'Failed to provision staff account on server.',
+          };
+        }
       },
     }),
     {

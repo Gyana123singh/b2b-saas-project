@@ -168,7 +168,12 @@ export const StaffPasswordSchema = z
   .regex(/[0-9]/, 'Include at least 1 numeric digit');
 
 export const CreateStaffFacultySchema = z.object({
-  employeeCode: z.string().trim().min(2).max(32).optional(),
+  employeeCode: z
+    .string()
+    .trim()
+    .min(2, 'Employee code must be at least 2 characters (or leave blank to auto-generate)')
+    .max(32)
+    .optional(),
   firstName: z.string().trim().min(2, 'First name required').max(60),
   lastName: z.string().trim().min(1, 'Last name required').max(60),
   workEmail: z.string().trim().email('Valid work email required').toLowerCase(),
@@ -202,7 +207,7 @@ export const CreateStaffFacultySchema = z.object({
     .refine((r) => r !== UserRole.SUPER_ADMIN && r !== UserRole.CUSTOMER, {
       message: 'Staff role must be TENANT_OWNER, TENANT_ADMIN, MANAGER, or EMPLOYEE',
     }),
-  previewRoleId: z.string().trim().min(2),
+  previewRoleId: z.string().trim().min(2, 'Assigned Portal & Access role is required').default('STAFF'),
   designation: z.string().trim().min(2, 'Designation required').max(80),
   department: z.string().trim().min(2, 'Department required').max(80),
   branchId: z.string().trim().default('HQ-01'),
