@@ -8,7 +8,7 @@
 |---|---|
 | **Company Name** | **BarinaTech** |
 | **Primary Domain** | `https://barinatech.online` |
-| **Contact Email** | `contact@barinatech.online` / `hello@barinatech.online` |
+| **Contact Email** | `contact.barinatech@gmail.com` |
 | **Phone / WhatsApp** | `+91 63703 62109` |
 | **Office Address** | Niladri Vihar, Sector-5, Lane-3, Chandrashekharpur, Bhubaneswar, Odisha, India |
 | **Flagship Platform** | **BusinessOS by BarinaTech** — Multi-Tenant, Multi-Industry Modular SaaS & Mobile ERP |
