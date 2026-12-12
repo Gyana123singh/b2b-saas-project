@@ -5,7 +5,8 @@ import { ContactAndLocationSection } from '@/components/sections/ContactAndLocat
 export const metadata: Metadata = {
   title: 'Engineering Blog & SaaS Insights',
   description:
-    'Technical deep dives from BarinaTech on multi-tenant MongoDB isolation, Next.js 15 & Expo SDK 58 architecture, Residential College ERPs, and modern SaaS UX.',
+    'Technical deep dives from BarinaTech on multi-tenant MongoDB isolation, Next.js 15 & Expo SDK 58 architecture, Residential College ERPs, and website & mobile app development in Odisha.',
+  alternates: { canonical: '/blog' },
 };
 
 export default function BlogPage() {

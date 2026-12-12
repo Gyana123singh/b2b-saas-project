@@ -7,9 +7,10 @@ import { ContactAndLocationSection } from '@/components/sections/ContactAndLocat
 import { Badge } from '@/components/ui/Primitives';
 
 export const metadata: Metadata = {
-  title: 'Services — Website Apps, Mobile Apps & Unified SaaS',
+  title: 'Website, Mobile App & Unified SaaS Services in Bhubaneswar',
   description:
-    'Explore BarinaTech software engineering services: custom Website & Web Applications, native iOS & Android Mobile Apps, and BusinessOS Unified SaaS deployment.',
+    'Explore BarinaTech software engineering services in Bhubaneswar, Odisha: custom Website & Web Applications, native iOS & Android Mobile Apps, and BusinessOS Unified SaaS.',
+  alternates: { canonical: '/services' },
 };
 
 export default function ServicesPage() {

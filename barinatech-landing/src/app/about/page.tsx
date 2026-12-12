@@ -5,9 +5,10 @@ import { ArchitectureSection } from '@/components/sections/ArchitectureSection';
 import { ContactAndLocationSection } from '@/components/sections/ContactAndLocationSection';
 
 export const metadata: Metadata = {
-  title: 'About BarinaTech — Software, SaaS & Digital Solutions',
+  title: 'About BarinaTech — Software Company in Bhubaneswar, Odisha',
   description:
     'Learn about BarinaTech in Niladri Vihar, Chandrashekharpur, Bhubaneswar, Odisha—our engineering principles, unified Web + Mobile DNA, and BusinessOS platform.',
+  alternates: { canonical: '/about' },
 };
 
 export default function AboutPage() {

@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowLeft, CheckCircle2, Clock, User } from 'lucide-react';
-import { BLOG_POSTS } from '@/data/platform-data';
+import { BLOG_POSTS, COMPANY_INFO } from '@/data/platform-data';
 import { Badge } from '@/components/ui/Primitives';
 import { ContactAndLocationSection } from '@/components/sections/ContactAndLocationSection';
 
@@ -21,6 +21,13 @@ export async function generateMetadata({
   return {
     title: post.title,
     description: post.excerpt,
+    alternates: { canonical: `/blog/${slug}` },
+    openGraph: {
+      title: post.title,
+      description: post.excerpt,
+      url: `${COMPANY_INFO.websiteUrl}/blog/${slug}`,
+      type: 'article',
+    },
   };
 }
 
@@ -34,9 +41,44 @@ export default async function BlogDetailPage({
   if (!post) notFound();
 
   const related = BLOG_POSTS.filter((p) => p.slug !== post.slug).slice(0, 2);
+  const articleJsonLd = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'BlogPosting',
+        headline: post.title,
+        description: post.excerpt,
+        author: {
+          '@type': 'Organization',
+          name: post.author,
+        },
+        publisher: {
+          '@type': 'Organization',
+          name: COMPANY_INFO.name,
+          logo: {
+            '@type': 'ImageObject',
+            url: `${COMPANY_INFO.websiteUrl}${COMPANY_INFO.logoPath}`,
+          },
+        },
+        mainEntityOfPage: `${COMPANY_INFO.websiteUrl}/blog/${slug}`,
+      },
+      {
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: COMPANY_INFO.websiteUrl },
+          { '@type': 'ListItem', position: 2, name: 'Blog', item: `${COMPANY_INFO.websiteUrl}/blog` },
+          { '@type': 'ListItem', position: 3, name: post.title, item: `${COMPANY_INFO.websiteUrl}/blog/${slug}` },
+        ],
+      },
+    ],
+  };
 
   return (
     <div className="pt-28 bg-[#F8FAFF]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleJsonLd) }}
+      />
       <article className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 pb-20">
         <Link
           href="/blog"

@@ -176,6 +176,32 @@ export interface BlogPost {
 
 export const BLOG_POSTS: BlogPost[] = [
   {
+    slug: 'software-website-mobile-app-development-bhubaneswar-odisha',
+    category: 'Web & Mobile',
+    title: 'Website, Mobile App & School/College ERP Development in Bhubaneswar, Odisha — The BarinaTech Guide',
+    excerpt:
+      'How schools, residential colleges, clinics, retailers, and growing businesses across Bhubaneswar and Odisha launch custom web portals, iOS/Android apps, and BusinessOS Unified SaaS.',
+    readTime: '5 min read',
+    publishedAt: 'December 2026',
+    author: 'BarinaTech Solutions Desk',
+    authorRole: 'Chandrashekharpur, Bhubaneswar, Odisha',
+    highlights: [
+      'Local engineering support in Niladri Vihar, Chandrashekharpur, Bhubaneswar',
+      'Custom Next.js websites + Expo SDK 58 Android & iOS mobile apps',
+      'Turnkey School ERP, Residential Hostel QR Gate Pass & PagarBook Payroll',
+    ],
+    sections: [
+      {
+        heading: 'One Software Partner in Bhubaneswar for Web, Mobile & SaaS',
+        body: 'Businesses and institutions in Odisha often struggle when hiring one freelancer for a website, another agency for an Android app, and buying separate software for attendance, payroll, or fee billing. BarinaTech delivers all three from a single engineering team in Chandrashekharpur, Bhubaneswar.',
+      },
+      {
+        heading: 'Built for Schools, Residential Colleges, Healthcare, Real Estate & Retail',
+        body: 'With BusinessOS, organizations in Bhubaneswar, Cuttack, Puri, Rourkela, and across India can deploy immediately with live bus GPS, QR hostel gate passes, WYSIWYG report card builders, POS billing, clinic OPD queues, and custom-domain white-labeling.',
+      },
+    ],
+  },
+  {
     slug: 'cryptographic-tenant-isolation-businessos',
     category: 'SaaS Architecture',
     title: 'How BarinaTech Enforces Zero-Leak Multi-Tenant Isolation in MongoDB & Express',
