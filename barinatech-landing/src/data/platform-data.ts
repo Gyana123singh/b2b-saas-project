@@ -7,7 +7,7 @@ export const COMPANY_INFO = {
   websiteUrl: 'https://barinatech.online',
   email: 'contact.barinatech@gmail.com',
   supportEmail: 'contact.barinatech@gmail.com',
-  phoneDisplay: '+91 63703 62109',
+  phoneDisplay: '+916370362109',
   phoneHref: 'tel:+916370362109',
   whatsappHref: 'https://wa.me/916370362109',
   logoPath: '/images/barinatech-logo.png',

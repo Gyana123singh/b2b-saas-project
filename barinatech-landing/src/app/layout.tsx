@@ -3,6 +3,7 @@ import './globals.css';
 import { SmoothScrollProvider } from '@/components/layout/SmoothScrollProvider';
 import { Navbar } from '@/components/layout/Navbar';
 import { Footer } from '@/components/layout/Footer';
+import { WhatsAppFloatingCta } from '@/components/layout/WhatsAppFloatingCta';
 import { COMPANY_INFO } from '@/data/platform-data';
 
 export const metadata: Metadata = {
@@ -166,6 +167,7 @@ export default function RootLayout({
           <Navbar />
           <main className="min-h-screen">{children}</main>
           <Footer />
+          <WhatsAppFloatingCta />
         </SmoothScrollProvider>
       </body>
     </html>
