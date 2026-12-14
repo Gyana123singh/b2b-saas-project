@@ -36,7 +36,6 @@ import {
   MessageSquare,
   PieChart,
   Shield,
-  Sparkles,
   Timer,
   TrendingUp,
   UserCheck,
@@ -606,81 +605,6 @@ export function ResidentialCollegeDashboard() {
     financeConcessions,
   ]);
 
-  // ── Smart Campus Intelligence Signals ──
-  const smartInsights = useMemo(() => {
-    const signals: {
-      id: string;
-      severity: 'CRITICAL' | 'WARNING' | 'INFO' | 'POSITIVE';
-      title: string;
-      detail: string;
-      href: string;
-      cta: string;
-    }[] = [];
-
-    if (analytics.overdueReturns > 0) {
-      signals.push({
-        id: 'sig-overdue',
-        severity: 'CRITICAL',
-        title: `${analytics.overdueReturns} Overdue Gate Pass Return(s)`,
-        detail: 'Scholar exited on QR pass and has exceeded valid return window.',
-        href: '/gate-security',
-        cta: 'Inspect Gate Log',
-      });
-    }
-    if (analytics.criticalComplaints > 0) {
-      signals.push({
-        id: 'sig-crit-comp',
-        severity: 'CRITICAL',
-        title: `${analytics.criticalComplaints} Critical Hostel Maintenance Issue`,
-        detail: 'Urgent corridor/utility fault requires immediate warden escalation.',
-        href: '/hostel-complaints',
-        cta: 'Dispatch Technician',
-      });
-    }
-    if (analytics.pendingWardenApprovals > 0) {
-      signals.push({
-        id: 'sig-warden-queue',
-        severity: 'WARNING',
-        title: `${analytics.pendingWardenApprovals} Parent-Approved Outing Ready`,
-        detail: 'Awaiting warden sign-off to auto-generate single-use QR gate pass.',
-        href: '/leave-approvals',
-        cta: 'Approve & Issue QR',
-      });
-    }
-    if (analytics.unverifiedRollCalls > 0) {
-      signals.push({
-        id: 'sig-rollcall',
-        severity: 'WARNING',
-        title: `${analytics.unverifiedRollCalls} Curfew Roll Call Unverified`,
-        detail: 'Recent hostel attendance sheet needs warden digital verification.',
-        href: '/hostel-attendance',
-        cta: 'Verify Roll Call',
-      });
-    }
-    if (analytics.feesDefaulters > 0) {
-      signals.push({
-        id: 'sig-fees',
-        severity: 'INFO',
-        title: `${analytics.feesDefaulters} Scholars Under 50% Fee Paid`,
-        detail: `${formatINR(analytics.outstandingFees)} outstanding across filtered cohort.`,
-        href: '/fees',
-        cta: 'Open Fee Ledger',
-      });
-    }
-    if (analytics.totalExamSeatsReady > 0) {
-      signals.push({
-        id: 'sig-seating',
-        severity: 'POSITIVE',
-        title: `${analytics.totalExamSeatsReady} Physical Exam Seats Ready`,
-        detail: `${seatingPlans.length} seating plan(s) & ${analytics.publishedTimetables} timetables published.`,
-        href: '/examinations',
-        cta: 'Examination Cell',
-      });
-    }
-
-    return signals.slice(0, 4);
-  }, [analytics, seatingPlans.length]);
-
   const tabs: { key: DashboardTab; label: string; icon: LucideIcon; count?: number }[] = [
     { key: 'overview', label: 'Campus Overview', icon: Compass },
     { key: 'hostel', label: 'Hostel & Mess', icon: BedDouble, count: analytics.availableBeds },
@@ -695,25 +619,25 @@ export function ResidentialCollegeDashboard() {
   return (
     <div className="space-y-5">
       {/* ════════════════════════════════════════════════════════════════════════
-          SMART CONTROLS BAR: Cohort Filters + Live Sync + Tab Switcher
+          SMART CONTROLS BAR: Tab Switcher + Cohort Filters & Live Sync
          ════════════════════════════════════════════════════════════════════════ */}
-      <div className="bg-surface-card border border-line rounded-2xl p-3.5 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+      <div className="bg-surface-card border border-line rounded-2xl p-3.5 shadow-card">
+        <div className="flex flex-wrap items-center gap-1.5">
           {tabs.map((t) => (
             <button
               key={t.key}
               onClick={() => setActiveTab(t.key)}
-              className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition whitespace-nowrap ${
                 activeTab === t.key
                   ? 'bg-teal-700 text-white shadow-sm'
                   : 'text-ink-secondary hover:bg-surface-subtle hover:text-ink-primary'
               }`}
             >
-              <t.icon className="w-3.5 h-3.5" />
+              <t.icon className="w-3.5 h-3.5 shrink-0" />
               <span>{t.label}</span>
               {t.count !== undefined && (
                 <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                  className={`inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
                     activeTab === t.key ? 'bg-white/20 text-white' : 'bg-surface-subtle text-ink-muted'
                   }`}
                 >
@@ -724,105 +648,54 @@ export function ResidentialCollegeDashboard() {
           ))}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center gap-1 bg-surface-subtle border border-line rounded-xl px-2.5 py-1.5 text-[11px]">
-            <Filter className="w-3 h-3 text-teal-600" />
-            <select
-              aria-label="Filter by stream"
-              value={streamFilter}
-              onChange={(e) => setStreamFilter(e.target.value as StreamFilter)}
-              className="bg-transparent font-semibold text-ink-primary focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Streams</option>
-              <option value="SCIENCE">Science</option>
-              <option value="COMMERCE">Commerce</option>
-              <option value="ARTS">Arts</option>
-            </select>
+        <div className="mt-3 pt-3 border-t border-line/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted mr-0.5 hidden sm:inline">
+              Cohort Filters:
+            </span>
+            <div className="inline-flex items-center gap-1.5 h-8 bg-surface-subtle border border-line rounded-xl px-2.5 text-xs">
+              <Filter className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+              <select
+                aria-label="Filter by stream"
+                value={streamFilter}
+                onChange={(e) => setStreamFilter(e.target.value as StreamFilter)}
+                className="bg-transparent font-semibold text-ink-primary focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All Streams</option>
+                <option value="SCIENCE">Science</option>
+                <option value="COMMERCE">Commerce</option>
+                <option value="ARTS">Arts</option>
+              </select>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 h-8 bg-surface-subtle border border-line rounded-xl px-2.5 text-xs">
+              <BedDouble className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+              <select
+                aria-label="Filter by scholar mode"
+                value={scholarFilter}
+                onChange={(e) => setScholarFilter(e.target.value as ScholarFilter)}
+                className="bg-transparent font-semibold text-ink-primary focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All Scholars</option>
+                <option value="HOSTELLER">Hostellers Only</option>
+                <option value="DAY_SCHOLAR">Day Scholars Only</option>
+              </select>
+            </div>
           </div>
 
-          <div className="inline-flex items-center gap-1 bg-surface-subtle border border-line rounded-xl px-2.5 py-1.5 text-[11px]">
-            <BedDouble className="w-3 h-3 text-teal-600" />
-            <select
-              aria-label="Filter by scholar mode"
-              value={scholarFilter}
-              onChange={(e) => setScholarFilter(e.target.value as ScholarFilter)}
-              className="bg-transparent font-semibold text-ink-primary focus:outline-none cursor-pointer"
+          <div className="flex items-center justify-start sm:justify-end">
+            <button
+              onClick={syncDevices}
+              title="Sync biometric, gate QR & hostel attendance nodes"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-line bg-surface-card hover:bg-surface-subtle text-xs font-semibold text-ink-secondary transition whitespace-nowrap"
             >
-              <option value="ALL">All Scholars</option>
-              <option value="HOSTELLER">Hostellers Only</option>
-              <option value="DAY_SCHOLAR">Day Scholars Only</option>
-            </select>
+              <span className={`w-2 h-2 rounded-full shrink-0 ${deviceSyncStatus === 'ONLINE' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span>Gate/Biometric {deviceSyncStatus}</span>
+              <span className="text-[11px] text-ink-muted hidden sm:inline">• {lastSyncedAt.slice(11)}</span>
+            </button>
           </div>
-
-          <button
-            onClick={syncDevices}
-            title="Sync biometric, gate QR & hostel attendance nodes"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-line bg-surface-card hover:bg-surface-subtle text-[11px] font-semibold text-ink-secondary transition"
-          >
-            <span className={`w-2 h-2 rounded-full ${deviceSyncStatus === 'ONLINE' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            <span>Gate/Biometric {deviceSyncStatus}</span>
-            <span className="text-[10px] text-ink-muted hidden sm:inline">• {lastSyncedAt.slice(11)}</span>
-          </button>
         </div>
       </div>
-
-      {/* ════════════════════════════════════════════════════════════════════════
-          SMART CAMPUS PULSE & ANOMALY RADAR (Always visible on Overview)
-         ════════════════════════════════════════════════════════════════════════ */}
-      {activeTab === 'overview' && smartInsights.length > 0 && (
-        <div className="bg-gradient-to-r from-teal-950 via-teal-900 to-slate-900 rounded-2xl p-4 text-white shadow-card">
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-teal-400/20 flex items-center justify-center">
-                <Sparkles className="w-4 h-4 text-teal-300" />
-              </div>
-              <div>
-                <h2 className="text-xs font-bold tracking-wide uppercase text-teal-200">
-                  Smart Campus Intelligence & Action Radar
-                </h2>
-                <p className="text-[11px] text-slate-300">
-                  Live operational signals across Hostels, Gate QR, Admissions, Attendance & Examination Cell
-                </p>
-              </div>
-            </div>
-            <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-teal-200">
-              {filteredStudents.length} Scholars in Scope
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-            {smartInsights.map((sig) => (
-              <Link
-                key={sig.id}
-                href={sig.href}
-                className="rounded-xl bg-white/10 hover:bg-white/15 border border-white/10 p-3 transition flex flex-col justify-between gap-2"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
-                        sig.severity === 'CRITICAL'
-                          ? 'bg-rose-500/30 text-rose-200'
-                          : sig.severity === 'WARNING'
-                          ? 'bg-amber-500/30 text-amber-200'
-                          : sig.severity === 'POSITIVE'
-                          ? 'bg-emerald-500/30 text-emerald-200'
-                          : 'bg-sky-500/30 text-sky-200'
-                      }`}
-                    >
-                      {sig.severity}
-                    </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-white/60" />
-                  </div>
-                  <div className="text-xs font-bold text-white mt-1.5">{sig.title}</div>
-                  <p className="text-[11px] text-slate-300 mt-0.5 leading-snug">{sig.detail}</p>
-                </div>
-                <span className="text-[10px] font-bold text-teal-300">{sig.cta} →</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* ════════════════════════════════════════════════════════════════════════
           TAB 1: CAMPUS OVERVIEW

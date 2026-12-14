@@ -18,6 +18,7 @@ import { staffRoutes } from './modules/staff/staff.routes';
 import { hrmsRoutes } from './modules/hrms/hrms.routes';
 import { essRoutes } from './modules/hrms/ess.routes';
 import { studentAttendanceRoutes } from './modules/hrms/student-attendance.routes';
+import { gateVisitorRoutes } from './modules/gate-visitors/gate-visitor.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -88,6 +89,7 @@ export function createApp(): Application {
   app.use(`${env.API_PREFIX}/hrms`, hrmsRoutes);
   app.use(`${env.API_PREFIX}/ess`, essRoutes);
   app.use(`${env.API_PREFIX}/student-attendance`, studentAttendanceRoutes);
+  app.use(`${env.API_PREFIX}/gate-visitors`, gateVisitorRoutes);
 
   // Handle Undefined Routes
   app.use((req: Request) => {

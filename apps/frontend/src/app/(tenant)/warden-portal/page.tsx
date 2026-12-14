@@ -11,13 +11,11 @@ import {
   ClipboardCheck,
   Clock,
   DoorClosed,
-  ExternalLink,
   Filter,
   HeartHandshake,
   QrCode,
   RefreshCw,
   RotateCcw,
-  ShieldAlert,
   ShieldCheck,
   Sliders,
   Users,
@@ -72,7 +70,6 @@ export default function WardenPortalPage() {
     setActiveWardenRole,
     syncDevices,
     wardenApproveLeave,
-    resolveAlert,
   } = useWebCampusStore();
 
   const { user, activeMembership, previewRoleId } = useAuthStore();
@@ -276,13 +273,13 @@ export default function WardenPortalPage() {
         </div>
 
         {/* Global Dynamic Filters Row (Owner / Admin Configurable) */}
-        <div className="pt-4 border-t border-line space-y-2.5">
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+        <div className="pt-4 border-t border-line">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             <select
               aria-label="Academic Year"
               value={wardenFilters.academicYear}
               onChange={(e) => setWardenFilters({ academicYear: e.target.value as AcademicYearOption })}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
+              className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
             >
               {reg.academicYears.map((ay) => (
                 <option key={ay.id} value={ay.value}>
@@ -295,7 +292,7 @@ export default function WardenPortalPage() {
               aria-label="Hostel Building"
               value={wardenFilters.buildingId}
               onChange={(e) => setWardenFilters({ buildingId: e.target.value })}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
+              className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
             >
               <option value="ALL">All Hostels ({buildings.length})</option>
               {buildings.map((b) => (
@@ -309,7 +306,7 @@ export default function WardenPortalPage() {
               aria-label="Floor"
               value={String(wardenFilters.floor)}
               onChange={(e) => setWardenFilters({ floor: e.target.value === 'ALL' ? 'ALL' : Number(e.target.value) })}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
+              className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
             >
               <option value="ALL">All Floors</option>
               {dynamicFloors.map((fl) => (
@@ -319,14 +316,14 @@ export default function WardenPortalPage() {
               ))}
             </select>
 
-            <div className="relative">
+            <div className="relative w-full">
               <input
                 aria-label="Room filter"
                 list="warden-dynamic-rooms"
                 value={wardenFilters.roomNumber}
                 onChange={(e) => setWardenFilters({ roomNumber: e.target.value })}
                 placeholder={`Room # (${dynamicRooms.length})`}
-                className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle text-ink-primary"
+                className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle text-ink-primary"
               />
               <datalist id="warden-dynamic-rooms">
                 {dynamicRooms.map((rm) => (
@@ -339,7 +336,7 @@ export default function WardenPortalPage() {
               aria-label="Gender"
               value={wardenFilters.gender}
               onChange={(e) => setWardenFilters({ gender: e.target.value })}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
+              className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
             >
               <option value="ALL">All Categories ({reg.genders.length})</option>
               {reg.genders.map((g) => (
@@ -353,7 +350,7 @@ export default function WardenPortalPage() {
               aria-label="Shift"
               value={wardenFilters.shift}
               onChange={(e) => setWardenFilters({ shift: e.target.value as ShiftFilter })}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
+              className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle font-semibold text-ink-primary"
             >
               <option value="ALL">All Shifts</option>
               {reg.shifts.map((sh) => (
@@ -367,7 +364,7 @@ export default function WardenPortalPage() {
               aria-label="Role Context Switcher"
               value={activeWardenRole}
               onChange={(e) => setActiveWardenRole(e.target.value as WardenRole)}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 font-bold"
+              className="w-full h-9 px-3 text-xs rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 font-bold"
             >
               {reg.roles.map((r) => (
                 <option key={r.id} value={r.value}>
@@ -376,26 +373,27 @@ export default function WardenPortalPage() {
               ))}
             </select>
 
-            <div className="flex items-center gap-1.5">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={resetWardenFilters}
-                className="flex-1 px-2.5 py-1.5 text-xs rounded-xl border border-line bg-surface-subtle hover:bg-surface-card font-semibold text-ink-secondary inline-flex items-center justify-center gap-1"
+                className="w-full h-9 px-3 text-xs rounded-xl border border-line bg-surface-subtle hover:bg-surface-card font-semibold text-ink-secondary inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
               >
-                <RotateCcw className="w-3 h-3" /> Reset
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                <span>Reset</span>
               </button>
               <button
                 type="button"
                 onClick={() => setConfigModalOpen(true)}
                 title={isOwnerOrAdmin ? 'Configure Dropdown Options (Owner / Principal)' : 'Owner / Admin Access Only'}
-                className={`px-2.5 py-1.5 text-xs rounded-xl border font-bold inline-flex items-center justify-center gap-1 transition shrink-0 ${
+                className={`w-full h-9 px-3 text-xs rounded-xl border font-bold inline-flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
                   isOwnerOrAdmin
                     ? 'border-indigo-200 bg-indigo-600 text-white hover:bg-indigo-700'
                     : 'border-line bg-surface-subtle text-ink-muted'
                 }`}
               >
-                <Sliders className="w-3.5 h-3.5" />
-                <span className="hidden xl:inline">{isOwnerOrAdmin ? 'Manage' : 'View'}</span>
+                <Sliders className="w-3.5 h-3.5 shrink-0" />
+                <span>{isOwnerOrAdmin ? 'Manage' : 'View'}</span>
               </button>
             </div>
           </div>
@@ -408,45 +406,6 @@ export default function WardenPortalPage() {
         isOwnerOrAdmin={isOwnerOrAdmin}
         actorName={authActorName}
       />
-
-      {/* SECTION 2: CRITICAL SAFETY & SECURITY ALERTS BANNER */}
-      {activeAlerts.length > 0 && (
-        <div className="bg-red-50/90 border border-red-200 rounded-3xl p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-red-900 font-extrabold text-sm">
-              <ShieldAlert className="w-5 h-5 text-red-600" />
-              Active Safety & Overdue Security Alerts ({activeAlerts.length})
-            </div>
-            <Link href="/hostel-complaints" className="text-xs font-bold text-red-700 hover:underline inline-flex items-center gap-1">
-              Open SOS & Escalation Desk <ExternalLink className="w-3 h-3" />
-            </Link>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {activeAlerts.map((a) => (
-              <div key={a.id} className="bg-white border border-red-200 rounded-2xl p-3.5 flex items-start justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                      a.severity === 'CRITICAL' ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-800'
-                    }`}>
-                      {a.severity}
-                    </span>
-                    <span className="text-xs font-bold text-ink-primary">{a.title}</span>
-                  </div>
-                  <p className="text-[11px] text-ink-secondary mt-1">{a.description}</p>
-                  <span className="text-[10px] text-ink-muted">{a.raisedAt} • {a.raisedBy}</span>
-                </div>
-                <button
-                  onClick={() => resolveAlert(a.id)}
-                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold shrink-0"
-                >
-                  Resolve
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* SECTION 3: 16 OPERATIONAL KPI CARDS */}
       <div className="space-y-3">

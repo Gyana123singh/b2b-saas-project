@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { createBranchScopedStorage, registerBranchStore } from '@/lib/branch-storage';
+import { formatIstDateTime } from '@/lib/ist-time';
 import {
   type AcademicYearOption,
   type BlacklistedVisitor,
@@ -200,20 +201,38 @@ export interface WebMovement {
   roomNumber?: string;
 }
 
+export interface PermanentGateQrConfig {
+  tenantKey: string;
+  campusName: string;
+  gateCode: string;
+  gateName: string;
+  createdBy: string;
+  createdAtIst: string;
+  scanCount: number;
+  isLocked: boolean;
+}
+
 export interface WebVisitor {
   id: string;
   name: string;
+  address?: string;
   phone: string;
-  idType: 'AADHAAR' | 'PAN' | 'DRIVING_LICENSE';
+  idType: 'AADHAAR' | 'PAN' | 'DRIVING_LICENSE' | 'SELF_QR';
   idNumber: string;
   purpose: string;
   personToMeet: string;
   department: string;
   vehicleNumber?: string;
   entryTime: string;
+  entryTimestamp?: number;
   exitTime?: string;
+  exitTimestamp?: number;
+  durationMinutes?: number;
   status: 'INSIDE' | 'EXITED';
   passNumber: string;
+  passQrToken?: string;
+  gateCode?: string;
+  verifiedExitBy?: string;
   appointmentType?: 'WALK_IN' | 'PRE_APPROVED';
   validUntilTime?: string;
   relationship?: string;
@@ -457,6 +476,7 @@ const INITIAL_ALERTS: WebSecurityAlert[] = [
 interface ActionResult {
   ok: boolean;
   reason?: string;
+  visitor?: WebVisitor;
 }
 
 interface WebCampusState {
@@ -466,6 +486,7 @@ interface WebCampusState {
   gatePasses: WebGatePass[];
   movements: WebMovement[];
   visitors: WebVisitor[];
+  permanentGateQr: PermanentGateQrConfig | null;
   messMenus: WebMessDay[];
   complaints: WebComplaint[];
   alerts: WebSecurityAlert[];
@@ -523,8 +544,26 @@ interface WebCampusState {
     actorName: string,
     actorRole?: WardenRole,
   ) => ActionResult;
-  registerVisitor: (v: Omit<WebVisitor, 'id' | 'entryTime' | 'status' | 'passNumber'>) => ActionResult;
-  exitVisitor: (visitorId: string) => void;
+  initPermanentGateQr: (params: {
+    tenantKey?: string;
+    campusName?: string;
+    gateName?: string;
+    createdBy?: string;
+  }) => PermanentGateQrConfig;
+  setPermanentGateQr: (cfg: PermanentGateQrConfig) => void;
+  mergeBackendVisitors: (remoteVisitors: WebVisitor[]) => void;
+  registerVisitor: (
+    v: Omit<WebVisitor, 'id' | 'entryTime' | 'status' | 'passNumber' | 'idType' | 'idNumber'> & {
+      idType?: WebVisitor['idType'];
+      idNumber?: string;
+      passNumber?: string;
+      passQrToken?: string;
+      entryTime?: string;
+      entryTimestamp?: number;
+    }
+  ) => ActionResult;
+  exitVisitor: (visitorId: string, verifiedBy?: string) => void;
+  exitVisitorByLookup: (lookup: string, verifiedBy?: string) => ActionResult;
   allocateBed: (studentId: string, buildingId: string, roomNumber: string) => ActionResult;
   transferStudentRoom: (studentId: string, targetBuildingId: string, targetRoomNumber: string, reason?: string) => ActionResult;
   saveRollCall: (log: Omit<WebRollCallLog, 'id'>) => void;
@@ -671,6 +710,7 @@ export const useWebCampusStore = create<WebCampusState>()(
         { id: 'mv-1', studentId: 'cstu-2', studentName: 'Saanvi Patel', rollNo: 'COM-24-002', gatePassId: 'gp-2', movementType: 'EXIT', timestamp: '2026-11-26 08:15', verifiedBy: 'Raju Singh (Watchman)', status: 'OUTSIDE_CAMPUS', buildingName: 'Sarojini Hostel', roomNumber: '101' },
       ],
       visitors: INITIAL_VISITORS,
+      permanentGateQr: null,
       messMenus: INITIAL_MESS,
       complaints: INITIAL_COMPLAINTS,
       alerts: INITIAL_ALERTS,
@@ -1076,12 +1116,52 @@ export const useWebCampusStore = create<WebCampusState>()(
         return { ok: true };
       },
 
+      initPermanentGateQr: ({ tenantKey, campusName, gateName, createdBy }) => {
+        const existing = get().permanentGateQr;
+        if (existing) return existing;
+        const cleanKey = (tenantKey || 'nalanda-campus').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+        const prefix = cleanKey.replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase() || 'CAMPUS';
+        const cfg: PermanentGateQrConfig = {
+          tenantKey: cleanKey,
+          campusName: campusName || 'Residential Campus',
+          gateCode: `GATE-${prefix}-01`,
+          gateName: gateName || 'Main Gate #1',
+          createdBy: createdBy || 'System Owner',
+          createdAtIst: formatIstDateTime(),
+          scanCount: 0,
+          isLocked: true,
+        };
+        set({ permanentGateQr: cfg });
+        return cfg;
+      },
+
+      setPermanentGateQr: (cfg) => set({ permanentGateQr: cfg }),
+
+      mergeBackendVisitors: (remoteVisitors) =>
+        set((st) => {
+          const map = new Map<string, WebVisitor>();
+          remoteVisitors.forEach((rv) => {
+            map.set(rv.passNumber, rv);
+          });
+          st.visitors.forEach((lv) => {
+            if (!map.has(lv.passNumber)) {
+              map.set(lv.passNumber, lv);
+            }
+          });
+          const merged = Array.from(map.values()).sort(
+            (a, b) => (b.entryTimestamp || 0) - (a.entryTimestamp || 0)
+          );
+          return { visitors: merged };
+        }),
+
       registerVisitor: (v) => {
         const s = get();
         const normalizedPhone = v.phone.replace(/\s+/g, '');
-        const normalizedId = v.idNumber.trim().toLowerCase();
+        const normalizedId = (v.idNumber || '').trim().toLowerCase();
         const blacklisted = s.blacklistedVisitors.find(
-          (b) => b.phone.replace(/\s+/g, '') === normalizedPhone || b.idNumber.trim().toLowerCase() === normalizedId,
+          (b) =>
+            b.phone.replace(/\s+/g, '') === normalizedPhone ||
+            (normalizedId.length > 0 && b.idNumber.trim().toLowerCase() === normalizedId)
         );
         if (blacklisted) {
           const now = nowStamp();
@@ -1094,19 +1174,101 @@ export const useWebCampusStore = create<WebCampusState>()(
           }));
           return { ok: false, reason: `BLACKLISTED: ${blacklisted.reason}` };
         }
+        const now = new Date();
+        const entryTimestamp = v.entryTimestamp ?? now.getTime();
+        const entryTime = v.entryTime || formatIstDateTime(now);
+        const year = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', year: 'numeric' }).format(now);
+        const seq = String(s.visitors.length + 1).padStart(4, '0');
+        const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+        const passNumber = v.passNumber || `VIS-${year}-${seq}-${suffix}`;
+        const passQrToken = v.passQrToken || `BARINA-${passNumber}`;
+        const newVisitor: WebVisitor = {
+          ...v,
+          id: `cv-${entryTimestamp}-${suffix}`,
+          idType: v.idType || 'SELF_QR',
+          idNumber: v.idNumber || 'QR-SELF-SCAN',
+          entryTime,
+          entryTimestamp,
+          status: 'INSIDE',
+          passNumber,
+          passQrToken,
+          gateCode: v.gateCode || s.permanentGateQr?.gateCode || 'MAIN-GATE-01',
+          blacklistChecked: true,
+        };
         set((st) => ({
-          visitors: [
-            { ...v, id: `cv-${Date.now()}`, entryTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), status: 'INSIDE', passNumber: `VP-2026-${String(st.visitors.length + 1).padStart(3, '0')}`, blacklistChecked: true },
-            ...st.visitors,
-          ],
+          visitors: [newVisitor, ...st.visitors],
+          permanentGateQr: st.permanentGateQr
+            ? { ...st.permanentGateQr, scanCount: st.permanentGateQr.scanCount + 1 }
+            : st.permanentGateQr,
         }));
-        return { ok: true };
+        return { ok: true, visitor: newVisitor };
       },
 
-      exitVisitor: (visitorId) =>
-        set((s) => ({
-          visitors: s.visitors.map((v) => (v.id === visitorId ? { ...v, status: 'EXITED', exitTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } : v)),
-        })),
+      exitVisitor: (visitorId, verifiedBy) =>
+        set((s) => {
+          const now = new Date();
+          const exitTimestamp = now.getTime();
+          const exitTime = formatIstDateTime(now);
+          return {
+            visitors: s.visitors.map((v) => {
+              if (v.id !== visitorId && v.passNumber !== visitorId) return v;
+              const durationMinutes = v.entryTimestamp
+                ? Math.max(1, Math.round((exitTimestamp - v.entryTimestamp) / 60000))
+                : undefined;
+              return {
+                ...v,
+                status: 'EXITED',
+                exitTime,
+                exitTimestamp,
+                durationMinutes,
+                verifiedExitBy: verifiedBy || 'Gate Watchman',
+              };
+            }),
+          };
+        }),
+
+      exitVisitorByLookup: (lookup, verifiedBy) => {
+        const s = get();
+        const clean = lookup.trim();
+        const digits = clean.replace(/\D/g, '');
+        const tailDigits = digits.length >= 8 ? digits.slice(-10) : '';
+        const matches = (v: WebVisitor) => {
+          if (v.passNumber.toLowerCase() === clean.toLowerCase()) return true;
+          if (v.passQrToken && v.passQrToken.toLowerCase() === clean.toLowerCase()) return true;
+          if (v.phone.trim() === clean) return true;
+          if (tailDigits && v.phone.replace(/\D/g, '').endsWith(tailDigits)) return true;
+          return false;
+        };
+        const active = s.visitors.find((v) => matches(v) && v.status === 'INSIDE');
+        if (!active) {
+          const closed = s.visitors.find((v) => matches(v) && v.status === 'EXITED');
+          if (closed) {
+            return {
+              ok: false,
+              reason: `Metro Token ${closed.passNumber} already exited (${closed.exitTime || 'completed'}).`,
+            };
+          }
+          return { ok: false, reason: `No active visitor token found for "${clean}".` };
+        }
+        const now = new Date();
+        const exitTimestamp = now.getTime();
+        const exitTime = formatIstDateTime(now);
+        const durationMinutes = active.entryTimestamp
+          ? Math.max(1, Math.round((exitTimestamp - active.entryTimestamp) / 60000))
+          : undefined;
+        const updatedVisitor: WebVisitor = {
+          ...active,
+          status: 'EXITED',
+          exitTime,
+          exitTimestamp,
+          durationMinutes,
+          verifiedExitBy: verifiedBy || 'Gate QR Return Scan',
+        };
+        set((st) => ({
+          visitors: st.visitors.map((v) => (v.id === active.id ? updatedVisitor : v)),
+        }));
+        return { ok: true, visitor: updatedVisitor };
+      },
 
       allocateBed: (studentId, buildingId, roomNumber) => {
         const s = get();
