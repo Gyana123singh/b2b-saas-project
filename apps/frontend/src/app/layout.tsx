@@ -14,7 +14,7 @@ export async function generateMetadata(): Promise<Metadata> {
   }
 
   return {
-    title: 'BusinessOS - Modular Multi-Business SaaS Platform',
+    title: 'Barina - Modular Multi-Business SaaS Platform',
     description: 'One Platform. Every Business. Configured Your Way.',
   };
 }

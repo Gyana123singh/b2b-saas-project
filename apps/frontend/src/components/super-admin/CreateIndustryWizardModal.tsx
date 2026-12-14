@@ -406,6 +406,8 @@ export function CreateIndustryWizardModal({
                   <option value={IndustryType.REAL_ESTATE}>Property & Brokerage Engine</option>
                   <option value={IndustryType.RETAIL_WHOLESALE}>Inventory & POS Commerce Engine</option>
                   <option value={IndustryType.RESTAURANT_HOTEL}>Hospitality & Booking Engine</option>
+                  <option value={IndustryType.GYM_FITNESS}>Gym, QR Gate & Fitness Club Engine</option>
+                  <option value={IndustryType.APARTMENT_SOCIETY}>Apartment Gate, RWA & Society ERP Engine</option>
                 </select>
               </div>
               <div className="sm:col-span-2">

@@ -66,6 +66,10 @@ export default function ExternalPortalPage() {
                   ? 'Customer Orders & Loyalty Portal'
                   : currentIndustry === IndustryType.RESTAURANT_HOTEL
                   ? 'Guest Reservation & Booking Portal'
+                  : currentIndustry === IndustryType.GYM_FITNESS
+                  ? 'Member Fitness, QR Pass & Class Portal'
+                  : currentIndustry === IndustryType.APARTMENT_SOCIETY
+                  ? 'Resident Gate, Maintenance & Society Portal'
                   : 'Client Project & Invoicing Portal'}
               </h1>
               <span
@@ -255,6 +259,110 @@ export default function ExternalPortalPage() {
         </div>
       )}
 
+      {/* Gym Member Fitness Portal */}
+      {currentIndustry === IndustryType.GYM_FITNESS && (
+        <div className="bg-surface-card p-6 rounded-2xl border border-line shadow-card space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+            <div>
+              <h2 className="text-base font-bold text-ink-primary">
+                IronCore Digital Member Pass &amp; Performance Hub
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                24/7 QR Turnstile Pass: <span className="font-mono font-bold text-rose-600">QR-IC-1001</span> • IronCore Annual VIP + Sauna
+              </p>
+            </div>
+            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              19-Day Streak • Active
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div className="p-4 rounded-xl bg-surface-subtle border border-line">
+              <p className="text-ink-muted">PT Credits Remaining</p>
+              <p className="text-lg font-extrabold text-ink-primary mt-1">8 Sessions</p>
+              <p className="text-ink-secondary mt-0.5">Coach Rhea Nair</p>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-subtle border border-line">
+              <p className="text-ink-muted">Latest Body Check-In</p>
+              <p className="text-lg font-extrabold text-ink-primary mt-1">59.8 kg • 21.2% BF</p>
+              <p className="text-emerald-600 font-semibold mt-0.5">BMI 22.0 • Smart Locker L-14</p>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-subtle border border-line">
+              <p className="text-ink-muted">Top Strength PRs</p>
+              <p className="text-lg font-extrabold text-ink-primary mt-1">Deadlift 105 kg × 3</p>
+              <p className="text-ink-secondary mt-0.5">Back Squat 85 kg × 5</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <Link
+              href="/gym-classes"
+              className="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold"
+            >
+              Book Group Classes
+            </Link>
+            <Link
+              href="/gym-workouts"
+              className="px-4 py-2 rounded-xl border border-line bg-surface-subtle text-xs font-bold text-ink-primary"
+            >
+              View Today&apos;s WOD &amp; PRs
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Apartment & Society Resident Portal */}
+      {currentIndustry === IndustryType.APARTMENT_SOCIETY && (
+        <div className="bg-surface-card p-6 rounded-2xl border border-line shadow-card space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+            <div>
+              <h2 className="text-base font-bold text-ink-primary">
+                Skyline Crest Resident Hub — Flat A-402 (Tower A)
+              </h2>
+              <p className="text-xs text-ink-secondary mt-0.5">
+                Intercom #1402 • Parking B1-A402 • Vehicle OD-02-BZ-4402
+              </p>
+            </div>
+            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              RWA Dues Paid • Dec 2026
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+            <div className="p-4 rounded-xl bg-surface-subtle border border-line">
+              <p className="text-ink-muted">Daily Help Inside</p>
+              <p className="text-lg font-extrabold text-ink-primary mt-1">Laxmi Devi &amp; Sunita</p>
+              <p className="text-emerald-600 font-semibold mt-0.5">Police Verified • Checked In</p>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-subtle border border-line">
+              <p className="text-ink-muted">Upcoming Clubhouse Booking</p>
+              <p className="text-lg font-extrabold text-ink-primary mt-1">Banquet Hall</p>
+              <p className="text-ink-secondary mt-0.5">2026-12-20 • 6:00 PM - 10:00 PM</p>
+            </div>
+            <div className="p-4 rounded-xl bg-surface-subtle border border-line">
+              <p className="text-ink-muted">Open Society Poll</p>
+              <p className="text-lg font-extrabold text-ink-primary mt-1">EV Fast Chargers (B2)</p>
+              <p className="text-sky-600 font-semibold mt-0.5">Cast your flat vote</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-3">
+            <Link href="/apt-gate" className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold">
+              Pre-Approve Guest / Delivery
+            </Link>
+            <Link href="/apt-helpdesk" className="px-4 py-2 rounded-xl border border-line bg-surface-subtle text-xs font-bold text-ink-primary">
+              Raise Helpdesk Ticket
+            </Link>
+            <Link href="/apt-amenities" className="px-4 py-2 rounded-xl border border-line bg-surface-subtle text-xs font-bold text-ink-primary">
+              Book Clubhouse / Court
+            </Link>
+            <Link href="/apt-community" className="px-4 py-2 rounded-xl border border-line bg-surface-subtle text-xs font-bold text-ink-primary">
+              Notices &amp; RWA Polls
+            </Link>
+          </div>
+        </div>
+      )}
+
       {/* Fallback for other industries */}
       {(currentIndustry === IndustryType.RETAIL_WHOLESALE ||
         currentIndustry === IndustryType.RESTAURANT_HOTEL ||
@@ -283,7 +391,7 @@ export default function ExternalPortalPage() {
           <span>Support: {branding.supportEmail}</span>
           {branding.supportPhone && <span>• {branding.supportPhone}</span>}
           {!branding.hidePlatformBadge && (
-            <span className="text-[10px] text-slate-400">Powered by BusinessOS</span>
+            <span className="text-[10px] text-slate-400">Powered by Barina</span>
           )}
         </div>
       </div>

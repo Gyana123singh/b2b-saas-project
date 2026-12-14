@@ -329,7 +329,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
     if (typeof document !== 'undefined') {
       document.title = activeBranding.enabled
         ? `${activeBranding.appName} — ${activeBranding.tagline}`
-        : `BusinessOS — ${industryDef.name}`;
+        : `Barina — ${industryDef.name}`;
       const iconHref = activeBranding.faviconUrl || activeBranding.logoUrl;
       if (iconHref && activeBranding.enabled) {
         let link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
@@ -799,7 +799,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
           {/* Left: Breadcrumbs & Industry Badge */}
           <div className="flex items-center gap-2.5 truncate">
             <span className="text-xs font-semibold text-ink-muted">
-              {hidePlatformBadge ? brandDisplayName : 'BusinessOS'}
+              {hidePlatformBadge ? brandDisplayName : 'Barina'}
             </span>
             <span className="text-ink-muted text-xs">/</span>
             <span

@@ -239,8 +239,18 @@ export const ALL_DEMO_TENANTS = Object.values(INDUSTRY_REGISTRY)
         ...baseTenant,
         ownerId: 'usr-demo-01',
         status: TenantStatus.ACTIVE,
-        currency: ind.id === IndustryType.RESIDENTIAL_COLLEGE ? 'INR' : 'USD',
-        timezone: ind.id === IndustryType.RESIDENTIAL_COLLEGE ? 'Asia/Kolkata' : 'America/New_York',
+        currency:
+          ind.id === IndustryType.RESIDENTIAL_COLLEGE ||
+          ind.id === IndustryType.GYM_FITNESS ||
+          ind.id === IndustryType.APARTMENT_SOCIETY
+            ? 'INR'
+            : 'USD',
+        timezone:
+          ind.id === IndustryType.RESIDENTIAL_COLLEGE ||
+          ind.id === IndustryType.GYM_FITNESS ||
+          ind.id === IndustryType.APARTMENT_SOCIETY
+            ? 'Asia/Kolkata'
+            : 'America/New_York',
         customDomain: branding.customDomain,
         branding,
         organizationProfile: orgProfile,

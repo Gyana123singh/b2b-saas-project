@@ -45,6 +45,8 @@ const DEFAULT_BRAND_BY_INDUSTRY: Record<
   [IndustryType.RETAIL_WHOLESALE]: { accent: '#2563EB', customerLabel: 'Customer', staffLabel: 'Cashier', workspaceLabel: 'Storefront' },
   [IndustryType.RESTAURANT_HOTEL]: { accent: '#D97706', customerLabel: 'Guest', staffLabel: 'Host & Chef', workspaceLabel: 'Property' },
   [IndustryType.SERVICE_AGENCY]: { accent: '#7C3AED', customerLabel: 'Client', staffLabel: 'Specialist', workspaceLabel: 'Studio' },
+  [IndustryType.GYM_FITNESS]: { accent: '#E11D48', customerLabel: 'Member', staffLabel: 'Coach & Trainer', workspaceLabel: 'Fitness Club' },
+  [IndustryType.APARTMENT_SOCIETY]: { accent: '#0EA5E9', customerLabel: 'Resident', staffLabel: 'Security & Facility', workspaceLabel: 'Society' },
   [IndustryType.CUSTOM]: { accent: '#2563EB', customerLabel: 'Customer', staffLabel: 'Member', workspaceLabel: 'Workspace' },
 };
 

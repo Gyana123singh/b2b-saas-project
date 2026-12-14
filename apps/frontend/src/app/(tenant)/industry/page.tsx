@@ -13,6 +13,8 @@ import {
   Sparkles,
   ShieldCheck,
   CheckCircle2,
+  Dumbbell,
+  Home,
 } from 'lucide-react';
 import { IndustryType } from '@businessos/shared';
 
@@ -86,6 +88,26 @@ const INDUSTRIES_DATA = [
     accent: 'from-blue-700 to-indigo-800',
     metrics: 'Retainer Burn Tracking',
     features: ['Retainer Management', 'Timesheet Tracker', 'Campaign Pipelines', 'Milestone Invoicing'],
+  },
+  {
+    type: IndustryType.GYM_FITNESS,
+    href: '/gym-members',
+    title: 'Gym & Fitness Club Suite',
+    desc: '24/7 QR turnstile check-ins, membership plans & freeze management, group class waitlists, personal trainer booking, body metrics & PRs.',
+    icon: Dumbbell,
+    accent: 'from-rose-600 to-red-700',
+    metrics: '24/7 QR Access + PT + WODs',
+    features: ['24/7 QR Gate Access', 'Freeze & Auto-Renewals', 'Class Waitlists & PT', 'Body Metrics & PRs'],
+  },
+  {
+    type: IndustryType.APARTMENT_SOCIETY,
+    href: '/apt-units',
+    title: 'Apartment & Residential Society ERP',
+    desc: 'MyGate + ADDA-grade visitor OTP gate, daily help & guard patrols, RWA maintenance billing, helpdesk SLAs, clubhouse booking, parking & polls.',
+    icon: Home,
+    accent: 'from-sky-600 to-blue-700',
+    metrics: '480 Flats • OTP Gate + RWA',
+    features: ['Visitor OTP & Delivery Gate', 'RWA Maintenance Billing', 'Helpdesk SLAs & Amenities', 'Parking, EV & Polls'],
   },
 ];
 

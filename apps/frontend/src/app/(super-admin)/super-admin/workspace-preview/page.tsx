@@ -21,6 +21,8 @@ import {
   AlertCircle,
   Eye,
   Maximize2,
+  Dumbbell,
+  Home,
 } from 'lucide-react';
 import { IndustryType, UserRole } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
@@ -121,6 +123,8 @@ function WorkspacePreviewInner() {
               { id: IndustryType.HEALTHCARE, label: 'Healthcare', icon: Stethoscope },
               { id: IndustryType.RESTAURANT_HOTEL, label: 'Restaurant', icon: UtensilsCrossed },
               { id: IndustryType.SERVICE_AGENCY, label: 'Agency', icon: Briefcase },
+              { id: IndustryType.GYM_FITNESS, label: 'Gym & Fitness', icon: Dumbbell },
+              { id: IndustryType.APARTMENT_SOCIETY, label: 'Apartment & Society', icon: Home },
             ] as const
           ).map((item) => {
             const Icon = item.icon;

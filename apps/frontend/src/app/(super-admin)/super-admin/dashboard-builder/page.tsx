@@ -27,6 +27,8 @@ import {
   Sparkles,
   PieChart,
   Table as TableIcon,
+  Dumbbell,
+  Home,
 } from 'lucide-react';
 import { IndustryType } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
@@ -94,6 +96,20 @@ const DEFAULT_WIDGETS: Record<IndustryType, DashboardWidget[]> = {
     { id: 'da3', title: 'Billable Hours Logged', type: 'metric', width: '1/4', metricValue: '1,240 hrs', metricChange: '86% utilization', color: 'blue', roles: ['OWNER', 'ADMIN', 'MANAGER', 'EMPLOYEE'] },
     { id: 'da4', title: 'Milestones Completed', type: 'metric', width: '1/4', metricValue: '19', metricChange: '100% on schedule', color: 'emerald', roles: ['OWNER', 'ADMIN', 'MANAGER'] },
     { id: 'da5', title: 'Client Retainer Distribution', type: 'chart', width: 'full', chartType: 'bar', color: 'purple', roles: ['OWNER', 'ADMIN'] },
+  ],
+  [IndustryType.GYM_FITNESS]: [
+    { id: 'gym1', title: 'Active Gym Members', type: 'metric', width: '1/4', metricValue: '412', metricChange: '96.4% retention', color: 'rose', roles: ['OWNER', 'ADMIN', 'MANAGER'] },
+    { id: 'gym2', title: 'Live QR Floor Occupancy', type: 'metric', width: '1/4', metricValue: '46 / 120', metricChange: '24/7 Turnstile Synced', color: 'emerald', roles: ['OWNER', 'ADMIN', 'MANAGER', 'EMPLOYEE'] },
+    { id: 'gym3', title: 'Group Classes & PT Today', type: 'metric', width: '1/4', metricValue: '14 Sessions', metricChange: '4 waitlisted', color: 'indigo', roles: ['OWNER', 'ADMIN', 'MANAGER', 'EMPLOYEE'] },
+    { id: 'gym4', title: 'Monthly Dues Collected', type: 'metric', width: '1/4', metricValue: '₹6.84L', metricChange: '+14% vs last month', color: 'amber', roles: ['OWNER', 'ADMIN'] },
+    { id: 'gym5', title: 'Peak Hour Floor Utilization', type: 'chart', width: 'full', chartType: 'area', color: 'rose', roles: ['OWNER', 'ADMIN', 'MANAGER'] },
+  ],
+  [IndustryType.APARTMENT_SOCIETY]: [
+    { id: 'apt1', title: 'Occupied Flats (4 Towers)', type: 'metric', width: '1/4', metricValue: '462 / 480', metricChange: '96.2% occupancy', color: 'indigo', roles: ['OWNER', 'ADMIN', 'MANAGER'] },
+    { id: 'apt2', title: 'Visitors & Deliveries Today', type: 'metric', width: '1/4', metricValue: '184', metricChange: 'OTP Gate Verified', color: 'emerald', roles: ['OWNER', 'ADMIN', 'MANAGER', 'EMPLOYEE'] },
+    { id: 'apt3', title: 'RWA Maintenance Collected', type: 'metric', width: '1/4', metricValue: '₹18.4L', metricChange: '94% flats settled', color: 'blue', roles: ['OWNER', 'ADMIN'] },
+    { id: 'apt4', title: 'Open Helpdesk SLA Tickets', type: 'metric', width: '1/4', metricValue: '7', metricChange: 'Avg SLA 4.2 hrs', color: 'amber', roles: ['OWNER', 'ADMIN', 'MANAGER', 'EMPLOYEE'] },
+    { id: 'apt5', title: 'Monthly RWA Collection Trend', type: 'chart', width: 'full', chartType: 'area', color: 'indigo', roles: ['OWNER', 'ADMIN'] },
   ],
   [IndustryType.CUSTOM]: [],
 };
@@ -220,6 +236,8 @@ export default function DashboardBuilderPage() {
               { id: IndustryType.HEALTHCARE, label: 'Healthcare & Clinics', icon: Stethoscope, color: 'text-rose-400' },
               { id: IndustryType.RESTAURANT_HOTEL, label: 'Restaurant & Hotel', icon: UtensilsCrossed, color: 'text-orange-400' },
               { id: IndustryType.SERVICE_AGENCY, label: 'Digital Agency', icon: Briefcase, color: 'text-purple-400' },
+              { id: IndustryType.GYM_FITNESS, label: 'Gym & Fitness', icon: Dumbbell, color: 'text-rose-400' },
+              { id: IndustryType.APARTMENT_SOCIETY, label: 'Apartment & Society', icon: Home, color: 'text-sky-400' },
             ] as const
           ).map((ind) => {
             const Icon = ind.icon;

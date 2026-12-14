@@ -244,6 +244,40 @@ const INITIAL_TENANTS: TenantRecord[] = [
     customModules: [],
     createdAt: '2026-10-10',
   },
+  {
+    id: 't-gym-01',
+    name: 'IronCore Fitness & Performance Club',
+    slug: 'ironcore-fitness',
+    industry: IndustryType.GYM_FITNESS,
+    status: TenantStatus.ACTIVE,
+    plan: 'Growth Plan',
+    planCode: 'GROWTH',
+    planId: 'plan-growth',
+    mrr: 149,
+    usersCount: 18,
+    dbCluster: 'cluster-ap-south.barina.internal/db_tenant_gym01',
+    storageMb: 920,
+    owner: { name: 'Vikram Rathore', email: 'owner@ironcorefit.com' },
+    customModules: ['24/7 QR Turnstile Gate', 'WOD & Body Metrics'],
+    createdAt: '2026-11-18',
+  },
+  {
+    id: 't-apt-01',
+    name: 'Skyline Crest Residency & RWA',
+    slug: 'skyline-crest',
+    industry: IndustryType.APARTMENT_SOCIETY,
+    status: TenantStatus.ACTIVE,
+    plan: 'Growth Plan',
+    planCode: 'GROWTH',
+    planId: 'plan-growth',
+    mrr: 149,
+    usersCount: 42,
+    dbCluster: 'cluster-ap-south.barina.internal/db_tenant_apt01',
+    storageMb: 1450,
+    owner: { name: 'Subhashish Mohanty', email: 'president@skylinecrest.in' },
+    customModules: ['Visitor OTP Gate', 'RWA Billing & Helpdesk'],
+    createdAt: '2026-11-25',
+  },
 ];
 
 function SuperAdminTenantsInner() {
@@ -672,7 +706,7 @@ function SuperAdminTenantsInner() {
       <div className="flex items-center justify-between flex-wrap gap-3 p-3 bg-slate-900/60 border border-slate-800/80 rounded-2xl">
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
           <span className="text-xs uppercase font-mono tracking-wider text-slate-500 pl-2 pr-1">Industry:</span>
-          {['ALL', IndustryType.RESIDENTIAL_COLLEGE, IndustryType.EDUCATION, IndustryType.REAL_ESTATE, IndustryType.RETAIL_WHOLESALE, IndustryType.HEALTHCARE, IndustryType.RESTAURANT_HOTEL, IndustryType.SERVICE_AGENCY, IndustryType.CUSTOM].map((ind) => (
+          {['ALL', IndustryType.RESIDENTIAL_COLLEGE, IndustryType.EDUCATION, IndustryType.REAL_ESTATE, IndustryType.RETAIL_WHOLESALE, IndustryType.HEALTHCARE, IndustryType.RESTAURANT_HOTEL, IndustryType.SERVICE_AGENCY, IndustryType.GYM_FITNESS, IndustryType.APARTMENT_SOCIETY, IndustryType.CUSTOM].map((ind) => (
             <button
               key={ind}
               onClick={() => setIndustryFilter(ind)}

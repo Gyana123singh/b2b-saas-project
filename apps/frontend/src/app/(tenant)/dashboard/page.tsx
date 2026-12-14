@@ -16,6 +16,8 @@ import { useCollegeAdmissionsStore } from '@/store/college-admissions-store';
 import { IndustryType, UserRole } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
 import { ResidentialCollegeDashboard } from '@/components/dashboard/ResidentialCollegeDashboard';
+import { GymDashboard } from '@/components/dashboard/GymDashboard';
+import { ApartmentDashboard } from '@/components/dashboard/ApartmentDashboard';
 
 export default function MasterDynamicDashboard() {
   const { activeTenant, activeMembership, activeBranchId, branchesByTenant } = useAuthStore();
@@ -89,6 +91,10 @@ export default function MasterDynamicDashboard() {
                 ? '/appointments'
                 : currentIndustry === IndustryType.RESTAURANT_HOTEL
                 ? '/tables'
+                : currentIndustry === IndustryType.GYM_FITNESS
+                ? '/gym-checkins'
+                : currentIndustry === IndustryType.APARTMENT_SOCIETY
+                ? '/apt-gate'
                 : '/projects'
             }
             style={{ backgroundColor: industryDef.accentColor }}
@@ -108,6 +114,10 @@ export default function MasterDynamicDashboard() {
                 ? 'Book Appointment'
                 : currentIndustry === IndustryType.RESTAURANT_HOTEL
                 ? 'View Tables'
+                : currentIndustry === IndustryType.GYM_FITNESS
+                ? 'QR Gate Check-In'
+                : currentIndustry === IndustryType.APARTMENT_SOCIETY
+                ? 'Visitor OTP Gate'
                 : 'New Project'}
             </span>
           </Link>
@@ -491,6 +501,16 @@ export default function MasterDynamicDashboard() {
           </div>
         </div>
       )}
+
+      {/* =========================================================================
+          WORKSPACE 7: GYM & FITNESS CLUB DASHBOARD
+         ========================================================================= */}
+      {currentIndustry === IndustryType.GYM_FITNESS && <GymDashboard />}
+
+      {/* =========================================================================
+          WORKSPACE 8: APARTMENT & SOCIETY ERP DASHBOARD
+         ========================================================================= */}
+      {currentIndustry === IndustryType.APARTMENT_SOCIETY && <ApartmentDashboard />}
     </div>
   );
 }

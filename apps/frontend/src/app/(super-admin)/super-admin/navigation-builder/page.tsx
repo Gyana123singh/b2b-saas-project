@@ -28,6 +28,8 @@ import {
   HelpCircle,
   FileCode,
   Check,
+  Dumbbell,
+  Home,
 } from 'lucide-react';
 import { IndustryType, UserRole } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
@@ -251,6 +253,8 @@ export default function NavigationBuilderPage() {
               { id: IndustryType.HEALTHCARE, label: 'Healthcare & Clinics', icon: Stethoscope, color: 'text-rose-400' },
               { id: IndustryType.RESTAURANT_HOTEL, label: 'Restaurant & Hotel', icon: UtensilsCrossed, color: 'text-orange-400' },
               { id: IndustryType.SERVICE_AGENCY, label: 'Digital Agency', icon: Briefcase, color: 'text-purple-400' },
+              { id: IndustryType.GYM_FITNESS, label: 'Gym & Fitness', icon: Dumbbell, color: 'text-rose-400' },
+              { id: IndustryType.APARTMENT_SOCIETY, label: 'Apartment & Society', icon: Home, color: 'text-sky-400' },
             ] as const
           ).map((ind) => {
             const Icon = ind.icon;

@@ -120,7 +120,7 @@ function LoginInner() {
   const accentColor = useCustom ? branding.primaryColor : '#2563EB';
   const secondaryColor = useCustom ? branding.secondaryColor : '#0F172A';
   const accentText = getContrastTextColor(accentColor);
-  const brandName = useCustom ? branding.appName : 'BusinessOS';
+  const brandName = useCustom ? branding.appName : 'Barina';
   const featureIconMap: Record<string, React.ComponentType<{ className?: string }>> = {
     ShieldCheck,
     Layers,
@@ -550,28 +550,38 @@ function LoginInner() {
             >
               <div style={{ color: loginCfg.leftPanelTextColor }} className="space-y-6 relative z-10">
                 <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <div
-                      style={useCustom ? { backgroundColor: accentColor, color: accentText } : undefined}
-                      className={`w-11 h-11 rounded-2xl flex items-center justify-center font-black text-lg shadow-lg overflow-hidden shrink-0 ${
-                        useCustom ? '' : 'bg-white text-blue-700 ring-1 ring-white/30'
-                      }`}
-                    >
-                      {useCustom && branding.logoUrl ? (
-                        <img src={branding.logoUrl} alt={brandName} className="w-full h-full object-cover" />
-                      ) : (
-                        brandName.slice(0, 1).toUpperCase()
-                      )}
+                  {useCustom ? (
+                    <div className="flex items-center gap-3">
+                      <div
+                        style={{ backgroundColor: accentColor, color: accentText }}
+                        className="w-11 h-11 rounded-2xl flex items-center justify-center font-black text-lg shadow-lg overflow-hidden shrink-0"
+                      >
+                        {branding.logoUrl ? (
+                          <img src={branding.logoUrl} alt={brandName} className="w-full h-full object-cover" />
+                        ) : (
+                          brandName.slice(0, 1).toUpperCase()
+                        )}
+                      </div>
+                      <div>
+                        <div className="font-extrabold text-base tracking-tight">{brandName}</div>
+                        {branding.customDomain ? (
+                          <div className="text-[11px] font-mono opacity-80">https://{branding.customDomain}</div>
+                        ) : (
+                          <div className="text-[11px] font-mono opacity-80">Unified Identity Gateway</div>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <div className="font-extrabold text-base tracking-tight">{brandName}</div>
-                      {useCustom && branding.customDomain ? (
-                        <div className="text-[11px] font-mono opacity-80">https://{branding.customDomain}</div>
-                      ) : (
-                        <div className="text-[11px] font-mono opacity-80">Unified Identity Gateway</div>
-                      )}
+                  ) : (
+                    <div className="flex items-center gap-3">
+                      <div className="bg-white rounded-2xl px-3 py-1.5 shadow-lg ring-1 ring-white/30">
+                        <img
+                          src="/images/barina-logo.png"
+                          alt="Barina"
+                          className="h-10 w-auto object-contain"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold bg-white/15 border border-white/25">
                     <ShieldCheck className="w-3 h-3 text-emerald-300" />
                     {loginCfg.badgeText}
@@ -585,7 +595,7 @@ function LoginInner() {
                   <p className="text-xs sm:text-sm opacity-85 leading-relaxed">
                     {useCustom
                       ? branding.welcomeDescription
-                      : 'Sign in once with your email and password. BusinessOS automatically routes Super Admins, Owners, Principals, Staff, Doctors, Managers, Students, and Parents to their exact isolated workspace.'}
+                      : 'Sign in once with your email and password. Barina automatically routes Super Admins, Owners, Principals, Staff, Doctors, Managers, Students, and Parents to their exact isolated workspace.'}
                   </p>
                   {useCustom && (
                     <CustomVisibleFieldsBar

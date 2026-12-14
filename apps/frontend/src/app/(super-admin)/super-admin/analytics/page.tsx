@@ -19,6 +19,8 @@ import {
   UtensilsCrossed,
   Briefcase,
   Layers,
+  Dumbbell,
+  Home,
 } from 'lucide-react';
 import { IndustryType } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
@@ -34,6 +36,8 @@ export default function PlatformAnalyticsPage() {
     { industry: IndustryType.RETAIL_WHOLESALE, name: 'Retail & Wholesale', tenants: 42, mrr: 18400, growth: '+9.8%', icon: ShoppingBag, color: 'text-blue-400', barColor: 'bg-blue-500' },
     { industry: IndustryType.RESTAURANT_HOTEL, name: 'Restaurant & Hotel', tenants: 28, mrr: 12600, growth: '+16.5%', icon: UtensilsCrossed, color: 'text-orange-400', barColor: 'bg-orange-500' },
     { industry: IndustryType.SERVICE_AGENCY, name: 'Digital Agency', tenants: 16, mrr: 7200, growth: '+11.0%', icon: Briefcase, color: 'text-purple-400', barColor: 'bg-purple-500' },
+    { industry: IndustryType.GYM_FITNESS, name: 'Gym & Fitness Club', tenants: 24, mrr: 11400, growth: '+28.6%', icon: Dumbbell, color: 'text-rose-400', barColor: 'bg-rose-500' },
+    { industry: IndustryType.APARTMENT_SOCIETY, name: 'Apartment & Society ERP', tenants: 32, mrr: 19600, growth: '+31.5%', icon: Home, color: 'text-sky-400', barColor: 'bg-sky-500' },
   ];
 
   const totalMRR = INDUSTRY_METRICS.reduce((acc, i) => acc + i.mrr, 0);

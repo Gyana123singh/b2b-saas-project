@@ -18,6 +18,8 @@ import {
   UtensilsCrossed,
   Briefcase,
   ChevronRight,
+  Dumbbell,
+  Home,
 } from 'lucide-react';
 import { IndustryType } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
@@ -152,6 +154,8 @@ export default function VersionControlPage() {
             { id: IndustryType.HEALTHCARE, label: 'Healthcare', icon: Stethoscope },
             { id: IndustryType.RESTAURANT_HOTEL, label: 'Restaurant & Hotel', icon: UtensilsCrossed },
             { id: IndustryType.SERVICE_AGENCY, label: 'Digital Agency', icon: Briefcase },
+            { id: IndustryType.GYM_FITNESS, label: 'Gym & Fitness', icon: Dumbbell },
+            { id: IndustryType.APARTMENT_SOCIETY, label: 'Apartment & Society', icon: Home },
           ] as const
         ).map((ind) => {
           const Icon = ind.icon;

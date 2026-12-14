@@ -186,7 +186,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
                 </div>
                 <div className="truncate">
                   <div className="font-extrabold text-sm tracking-tight text-white flex items-center gap-1.5">
-                    <span>BusinessOS</span>
+                    <span>Barina</span>
                     <span className="text-[9px] font-mono px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
                       CONTROL
                     </span>
