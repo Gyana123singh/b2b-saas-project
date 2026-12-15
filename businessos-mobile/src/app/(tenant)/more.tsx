@@ -172,6 +172,12 @@ export default function TenantMoreDirectoryScreen() {
       ))}
 
       <SecondaryButton
+        label="Open Barina Jobs Marketplace"
+        leftIcon="Briefcase"
+        onPress={() => router.push('/(jobs)' as never)}
+      />
+
+      <SecondaryButton
         label="Sign Out to Welcome"
         leftIcon="LogOut"
         onPress={() => {

@@ -12,3 +12,4 @@ export * from './finance-engine';
 export * from './staff';
 export * from './entitlements';
 export * from './pagarbook';
+export * from './jobs';

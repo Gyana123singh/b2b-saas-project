@@ -100,6 +100,17 @@ const SUPER_ADMIN_NAV: INavGroup[] = [
     ],
   },
   {
+    group: 'BARINA JOBS MARKETPLACE',
+    items: [
+      { label: 'Jobs Marketplace Hub', href: '/super-admin/jobs', icon: Briefcase, badge: 'JOBS', badgeColor: 'bg-indigo-500/20 text-indigo-400' },
+      { label: 'Job Approvals Queue', href: '/super-admin/jobs/approvals', icon: FolderTree },
+      { label: 'Employers & Verification', href: '/super-admin/jobs/employers', icon: Building2 },
+      { label: 'Categories & Locations', href: '/super-admin/jobs/categories', icon: Globe },
+      { label: 'Trust & Safety Reports', href: '/super-admin/jobs/reports', icon: ShieldAlert },
+      { label: 'Marketplace Analytics', href: '/super-admin/jobs/analytics', icon: BarChart3 },
+    ],
+  },
+  {
     group: 'USER & ACCESS MANAGEMENT',
     items: [
       { label: 'Roles & Permission Matrix', href: '/super-admin/permissions', icon: KeyRound },

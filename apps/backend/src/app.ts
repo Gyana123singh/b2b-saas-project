@@ -19,6 +19,16 @@ import { hrmsRoutes } from './modules/hrms/hrms.routes';
 import { essRoutes } from './modules/hrms/ess.routes';
 import { studentAttendanceRoutes } from './modules/hrms/student-attendance.routes';
 import { gateVisitorRoutes } from './modules/gate-visitors/gate-visitor.routes';
+import { publicJobsRoutes } from './modules/jobs/public-jobs.routes';
+import { jobSeekersRoutes } from './modules/jobs/job-seekers.routes';
+import { applicationsRoutes } from './modules/jobs/applications.routes';
+import { employersRoutes } from './modules/jobs/employers.routes';
+import { interviewsRoutes } from './modules/jobs/interviews.routes';
+import {
+  adminJobsRoutes,
+  jobsNotificationsRoutes,
+  jobsReportsRoutes,
+} from './modules/jobs/admin-jobs.routes';
 
 export function createApp(): Application {
   const app = express();
@@ -78,6 +88,7 @@ export function createApp(): Application {
   // Register Core Module Routes
   app.use(`${env.API_PREFIX}/auth`, authRoutes);
   app.use(`${env.API_PREFIX}/tenants`, tenantRoutes);
+  app.use(`${env.API_PREFIX}/super-admin`, adminJobsRoutes);
   app.use(`${env.API_PREFIX}/super-admin`, superAdminRoutes);
   app.use(`${env.API_PREFIX}/teacher`, teacherRoutes);
   app.use(`${env.API_PREFIX}/report-cards`, reportCardRoutes);
@@ -90,6 +101,15 @@ export function createApp(): Application {
   app.use(`${env.API_PREFIX}/ess`, essRoutes);
   app.use(`${env.API_PREFIX}/student-attendance`, studentAttendanceRoutes);
   app.use(`${env.API_PREFIX}/gate-visitors`, gateVisitorRoutes);
+
+  // Barina Jobs Marketplace Modules
+  app.use(`${env.API_PREFIX}/jobs`, publicJobsRoutes);
+  app.use(`${env.API_PREFIX}/job-seekers`, jobSeekersRoutes);
+  app.use(`${env.API_PREFIX}/applications`, applicationsRoutes);
+  app.use(`${env.API_PREFIX}/employers`, employersRoutes);
+  app.use(`${env.API_PREFIX}/interviews`, interviewsRoutes);
+  app.use(`${env.API_PREFIX}/jobs-reports`, jobsReportsRoutes);
+  app.use(`${env.API_PREFIX}/jobs-notifications`, jobsNotificationsRoutes);
 
   // Handle Undefined Routes
   app.use((req: Request) => {

@@ -1144,6 +1144,9 @@ export function getBottomTabsForRole(
 }
 
 export function isRouteAllowedForRole(pathname: string, roleId: IndustryRoleId): boolean {
+  if (pathname === '/jobs' || pathname.startsWith('/(jobs)')) {
+    return true;
+  }
   const role = ROLE_DEFINITIONS[roleId];
   if (!role) return false;
   if (role.allRoutes) return true;
