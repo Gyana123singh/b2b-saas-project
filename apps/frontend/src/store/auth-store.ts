@@ -1052,12 +1052,20 @@ export const useAuthStore = create<AuthState>()(
         }
         return;
       } catch (err: any) {
-        const msg =
+        const details = err?.response?.data?.error?.details;
+        const detailText =
+          Array.isArray(details) && details.length > 0
+            ? details
+                .map((d: any) => (d?.field ? `${d.field}: ${d.message}` : d?.message || ''))
+                .filter(Boolean)
+                .join(' | ')
+            : '';
+        const baseMsg =
           err?.response?.data?.error?.message ||
           err?.response?.data?.message ||
           err?.message ||
           'Unable to save white-label settings on server.';
-        throw new Error(msg);
+        throw new Error(detailText ? `${baseMsg} (${detailText})` : baseMsg);
       }
     }
 

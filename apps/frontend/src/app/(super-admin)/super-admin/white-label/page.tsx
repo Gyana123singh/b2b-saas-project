@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -229,57 +229,62 @@ function SuperAdminWhiteLabelInner() {
     'gate_pass',
     'mobile',
   ]);
+  const hydratedTenantIdRef = useRef<string>('');
+
+  const syncFormFromTenant = useCallback(
+    (tenant: ITenant) => {
+      const brand = resolveTenantBranding(tenant);
+      const assigned = tenantAssignments[tenant.id] || tenant.subscription;
+      const ent = resolveTenantEntitlements(
+        { subscription: assigned, settings: tenant.settings },
+        null,
+        plans || DEFAULT_SUBSCRIPTION_PLANS
+      );
+      setBrandForm(brand);
+      setOrgForm({
+        legalName: tenant.organizationProfile?.legalName || tenant.name,
+        officialEmail: tenant.organizationProfile?.officialEmail || brand.supportEmail,
+        supportPhone: tenant.organizationProfile?.supportPhone || brand.supportPhone || '',
+        registrationCode:
+          tenant.organizationProfile?.registrationCode || tenant.taxIdentifier || '',
+        affiliationCode: tenant.organizationProfile?.affiliationCode || '',
+        signatoryName: tenant.organizationProfile?.signatoryName || '',
+        signatoryTitle: tenant.organizationProfile?.signatoryTitle || '',
+        address: {
+          line1: tenant.organizationProfile?.address?.line1 || '',
+          line2: tenant.organizationProfile?.address?.line2 || '',
+          city: tenant.organizationProfile?.address?.city || '',
+          state: tenant.organizationProfile?.address?.state || '',
+          postalCode: tenant.organizationProfile?.address?.postalCode || '',
+          country: tenant.organizationProfile?.address?.country || '',
+        },
+      });
+      setMetaForm({
+        name: tenant.name,
+        website: tenant.website || '',
+        currency: tenant.currency || 'INR',
+        timezone: tenant.timezone || 'Asia/Kolkata',
+      });
+      setCustomFields(
+        tenant.organizationProfile?.customVisibleFields || brand.customVisibleFields || []
+      );
+      setPlanId(ent.planId);
+      setAllowCustomDomainOverride(ent.featureFlags.customDomainEnabled);
+      setAllowHideBadgeOverride(ent.featureFlags.hidePlatformBadgeAllowed);
+      setErrorNotice(null);
+      setBrokenLogo(false);
+      setBrokenFavicon(false);
+    },
+    [tenantAssignments, plans]
+  );
 
   useEffect(() => {
     if (!selectedTenant) return;
-    const brand = resolveTenantBranding(selectedTenant);
-    const assigned = tenantAssignments[selectedTenant.id] || selectedTenant.subscription;
-    const ent = resolveTenantEntitlements(
-      { subscription: assigned, settings: selectedTenant.settings },
-      null,
-      plans || DEFAULT_SUBSCRIPTION_PLANS
-    );
-    setBrandForm(brand);
-    setOrgForm({
-      legalName: selectedTenant.organizationProfile?.legalName || selectedTenant.name,
-      officialEmail:
-        selectedTenant.organizationProfile?.officialEmail || brand.supportEmail,
-      supportPhone:
-        selectedTenant.organizationProfile?.supportPhone || brand.supportPhone || '',
-      registrationCode:
-        selectedTenant.organizationProfile?.registrationCode ||
-        selectedTenant.taxIdentifier ||
-        '',
-      affiliationCode: selectedTenant.organizationProfile?.affiliationCode || '',
-      signatoryName: selectedTenant.organizationProfile?.signatoryName || '',
-      signatoryTitle: selectedTenant.organizationProfile?.signatoryTitle || '',
-      address: {
-        line1: selectedTenant.organizationProfile?.address?.line1 || '',
-        line2: selectedTenant.organizationProfile?.address?.line2 || '',
-        city: selectedTenant.organizationProfile?.address?.city || '',
-        state: selectedTenant.organizationProfile?.address?.state || '',
-        postalCode: selectedTenant.organizationProfile?.address?.postalCode || '',
-        country: selectedTenant.organizationProfile?.address?.country || '',
-      },
-    });
-    setMetaForm({
-      name: selectedTenant.name,
-      website: selectedTenant.website || '',
-      currency: selectedTenant.currency,
-      timezone: selectedTenant.timezone,
-    });
-    setCustomFields(
-      selectedTenant.organizationProfile?.customVisibleFields ||
-        brand.customVisibleFields ||
-        []
-    );
-    setPlanId(ent.planId);
-    setAllowCustomDomainOverride(ent.featureFlags.customDomainEnabled);
-    setAllowHideBadgeOverride(ent.featureFlags.hidePlatformBadgeAllowed);
-    setErrorNotice(null);
-    setBrokenLogo(false);
-    setBrokenFavicon(false);
-  }, [selectedTenant, tenantAssignments, plans]);
+    if (hydratedTenantIdRef.current !== selectedTenant.id) {
+      hydratedTenantIdRef.current = selectedTenant.id;
+      syncFormFromTenant(selectedTenant);
+    }
+  }, [selectedTenant, syncFormFromTenant]);
 
   const filteredTenants = useMemo(() => {
     const q = tenantSearch.trim().toLowerCase();
@@ -296,16 +301,78 @@ function SuperAdminWhiteLabelInner() {
     e.preventDefault();
     if (!selectedTenant) return;
     setErrorNotice(null);
+    setSavedNotice(null);
     setSaving(true);
     try {
+      // Auto-commit pending Custom Visible Field if the admin typed one without clicking "+ Add"
+      let nextCustomFields = [...customFields];
+      if (newLabel.trim() && newValue.trim()) {
+        const pendingKey = newLabel
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '');
+        nextCustomFields.push({
+          id: `cf-sa-${Date.now()}`,
+          key: pendingKey || `custom_${nextCustomFields.length + 1}`,
+          label: newLabel.trim(),
+          value: newValue.trim(),
+          fieldType: newType,
+          visibilityScopes: newScopes.length > 0 ? newScopes : ['login', 'portal'],
+          sortOrder: nextCustomFields.length + 1,
+          isActive: true,
+        });
+        setCustomFields(nextCustomFields);
+        setNewLabel('');
+        setNewValue('');
+      }
+
       const normalizedWebsite = metaForm.website.trim();
       const safeWebsite =
         normalizedWebsite && !/^https?:\/\//i.test(normalizedWebsite)
           ? `https://${normalizedWebsite}`
           : normalizedWebsite;
 
+      const resolvedLegalName =
+        orgForm.legalName?.trim() || brandForm.appName.trim() || selectedTenant.name;
+      const resolvedDisplayName =
+        metaForm.name.trim() || resolvedLegalName || selectedTenant.name;
+      const resolvedEmail = (
+        orgForm.officialEmail ??
+        brandForm.supportEmail ??
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      const resolvedPhone = (orgForm.supportPhone ?? brandForm.supportPhone ?? '').trim();
+      const resolvedAppName = (brandForm.appName || resolvedDisplayName).trim().slice(0, 28);
+      const resolvedTagline = (
+        brandForm.tagline?.trim() || `${resolvedAppName} Operations & Portal`
+      ).slice(0, 160);
+      const resolvedFooter = (
+        brandForm.footerText?.trim() ||
+        `© ${new Date().getFullYear()} ${resolvedAppName}. All rights reserved.`
+      ).slice(0, 200);
+      const resolvedLogo = isRenderableImageSrc(brandForm.logoUrl)
+        ? brandForm.logoUrl?.trim() || ''
+        : '';
+      const resolvedFavicon = isRenderableImageSrc(brandForm.faviconUrl)
+        ? brandForm.faviconUrl?.trim() || ''
+        : '';
+      const resolvedCurrency = (metaForm.currency || selectedTenant.currency || 'INR')
+        .trim()
+        .slice(0, 3)
+        .toUpperCase();
+      const resolvedTimezone =
+        (metaForm.timezone || selectedTenant.timezone || 'Asia/Kolkata').trim() ||
+        'Asia/Kolkata';
+
+      const selectedPlan = plans.find((p) => p.id === planId);
+
+      // Update plan & overrides first so backend entitlement checks allow custom domains / badge hiding
       await assignTenantSubscription(selectedTenant.id, {
         planId,
+        planCode: selectedPlan?.code,
         status: SubscriptionStatus.ACTIVE,
         overrides: {
           featureFlags: {
@@ -315,30 +382,76 @@ function SuperAdminWhiteLabelInner() {
         },
       });
 
+      const cleanOrgProfile: Partial<IOrganizationProfile> = {
+        legalName: resolvedLegalName,
+        officialEmail: resolvedEmail,
+        supportPhone: resolvedPhone,
+        registrationCode: (orgForm.registrationCode || '').trim(),
+        affiliationCode: (orgForm.affiliationCode || '').trim(),
+        signatoryName: (orgForm.signatoryName || '').trim(),
+        signatoryTitle: (orgForm.signatoryTitle || '').trim(),
+        address: {
+          line1: (orgForm.address?.line1 || '').trim(),
+          line2: (orgForm.address?.line2 || '').trim(),
+          city: (orgForm.address?.city || '').trim(),
+          state: (orgForm.address?.state || '').trim(),
+          postalCode: (orgForm.address?.postalCode || '').trim(),
+          country: (orgForm.address?.country || '').trim(),
+        },
+        customVisibleFields: nextCustomFields,
+      };
+
+      const cleanBranding: Partial<IWhiteLabelBranding> = {
+        enabled: Boolean(brandForm.enabled),
+        appName: resolvedAppName,
+        tagline: resolvedTagline,
+        customDomain: (brandForm.customDomain || '').trim().toLowerCase(),
+        domainVerified: Boolean(brandForm.domainVerified),
+        cnameTarget: brandForm.cnameTarget || undefined,
+        verificationToken: brandForm.verificationToken || undefined,
+        sslStatus: brandForm.sslStatus || undefined,
+        verifiedAt: brandForm.verifiedAt || undefined,
+        logoUrl: resolvedLogo,
+        faviconUrl: resolvedFavicon,
+        primaryColor: brandForm.primaryColor || '#4F46E5',
+        secondaryColor: brandForm.secondaryColor || '#0F172A',
+        welcomeHeadline: (
+          brandForm.welcomeHeadline?.trim() || `Welcome to ${resolvedAppName}`
+        ).slice(0, 160),
+        welcomeDescription: (
+          brandForm.welcomeDescription?.trim() ||
+          `Official workspace and client portal for ${resolvedLegalName}.`
+        ).slice(0, 400),
+        supportEmail: resolvedEmail,
+        supportPhone: resolvedPhone,
+        legalName: resolvedLegalName,
+        footerText: resolvedFooter,
+        terminology: {
+          customerLabel: (brandForm.terminology?.customerLabel || 'Customer').slice(0, 40),
+          staffLabel: (brandForm.terminology?.staffLabel || 'Member').slice(0, 40),
+          workspaceLabel: (brandForm.terminology?.workspaceLabel || 'Portal').slice(0, 40),
+        },
+        hidePlatformBadge: allowHideBadgeOverride ? Boolean(brandForm.hidePlatformBadge) : false,
+        customVisibleFields: nextCustomFields,
+        ...(brandForm.loginExperience ? { loginExperience: brandForm.loginExperience } : {}),
+      };
+
       await updateTenantWhiteLabelById(selectedTenant.id, {
-        name: metaForm.name,
+        name: resolvedDisplayName,
         website: safeWebsite,
-        taxIdentifier: orgForm.registrationCode,
-        currency: metaForm.currency,
-        timezone: metaForm.timezone,
-        organizationProfile: {
-          ...orgForm,
-          customVisibleFields: customFields,
-        },
-        branding: {
-          ...brandForm,
-          logoUrl: isRenderableImageSrc(brandForm.logoUrl) ? brandForm.logoUrl?.trim() : '',
-          faviconUrl: isRenderableImageSrc(brandForm.faviconUrl) ? brandForm.faviconUrl?.trim() : '',
-          hidePlatformBadge: allowHideBadgeOverride ? Boolean(brandForm.hidePlatformBadge) : false,
-          customVisibleFields: customFields,
-        },
+        taxIdentifier: (orgForm.registrationCode || '').trim(),
+        currency: resolvedCurrency,
+        timezone: resolvedTimezone,
+        organizationProfile: cleanOrgProfile,
+        branding: cleanBranding,
       });
 
+      hydratedTenantIdRef.current = '';
       await fetchRemoteTenants();
       setSavedNotice(
-        `Published domain, full organization details, custom visible fields & plan gates for ${metaForm.name}.`
+        `Saved & published all white-label settings, organization details, logo/favicon, and plan gates for ${resolvedDisplayName}.`
       );
-      setTimeout(() => setSavedNotice(null), 4000);
+      setTimeout(() => setSavedNotice(null), 5000);
     } catch (err: any) {
       setErrorNotice(err?.message || 'Unable to save white-label configuration.');
     } finally {
@@ -396,7 +509,20 @@ function SuperAdminWhiteLabelInner() {
         await updateTenantWhiteLabelById(selectedTenant.id, {
           branding: { [field]: dataUrl },
         });
-        await fetchRemoteTenants();
+        setRemoteTenants((prev) =>
+          prev.map((t) =>
+            t.id === selectedTenant.id
+              ? {
+                  ...t,
+                  ...(field === 'logoUrl' ? { logoUrl: dataUrl } : {}),
+                  branding: {
+                    ...(t.branding || brandForm),
+                    [field]: dataUrl,
+                  },
+                }
+              : t
+          )
+        );
       }
       setSavedNotice(
         `${field === 'logoUrl' ? 'Brand Logo' : 'Browser Favicon'} uploaded and synced for ${selectedTenant.name}.`
@@ -760,8 +886,10 @@ function SuperAdminWhiteLabelInner() {
                     type="text"
                     value={orgForm.legalName || ''}
                     onChange={(e) => {
-                      setOrgForm((p) => ({ ...p, legalName: e.target.value }));
-                      setMetaForm((m) => ({ ...m, name: e.target.value || m.name }));
+                      const val = e.target.value;
+                      setOrgForm((p) => ({ ...p, legalName: val }));
+                      setMetaForm((m) => ({ ...m, name: val || m.name }));
+                      setBrandForm((b) => ({ ...b, legalName: val }));
                     }}
                     className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white"
                   />
@@ -770,10 +898,11 @@ function SuperAdminWhiteLabelInner() {
                   <label className="text-slate-400 block mb-1">Official Email / Support Email</label>
                   <input
                     type="email"
-                    value={orgForm.officialEmail || brandForm.supportEmail}
+                    value={orgForm.officialEmail ?? brandForm.supportEmail ?? ''}
                     onChange={(e) => {
-                      setOrgForm((p) => ({ ...p, officialEmail: e.target.value }));
-                      setBrandForm((b) => ({ ...b, supportEmail: e.target.value }));
+                      const val = e.target.value;
+                      setOrgForm((p) => ({ ...p, officialEmail: val }));
+                      setBrandForm((b) => ({ ...b, supportEmail: val }));
                     }}
                     className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white"
                   />
@@ -783,7 +912,11 @@ function SuperAdminWhiteLabelInner() {
                   <input
                     type="text"
                     value={orgForm.supportPhone || ''}
-                    onChange={(e) => setOrgForm((p) => ({ ...p, supportPhone: e.target.value }))}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setOrgForm((p) => ({ ...p, supportPhone: val }));
+                      setBrandForm((b) => ({ ...b, supportPhone: val }));
+                    }}
                     className="w-full p-2.5 rounded-xl bg-slate-950 border border-slate-800 text-white"
                   />
                 </div>
@@ -933,7 +1066,7 @@ function SuperAdminWhiteLabelInner() {
                     </div>
                     <div className="flex-1 relative flex items-center">
                       <input
-                        type="url"
+                        type="text"
                         name="wl_brand_logo_src"
                         autoComplete="new-password"
                         data-lpignore="true"
@@ -988,7 +1121,7 @@ function SuperAdminWhiteLabelInner() {
                     </div>
                     <div className="flex-1 relative flex items-center">
                       <input
-                        type="url"
+                        type="text"
                         name="wl_brand_favicon_src"
                         autoComplete="new-password"
                         data-lpignore="true"
@@ -1221,6 +1354,20 @@ function SuperAdminWhiteLabelInner() {
                 </div>
               )}
             </div>
+
+            {savedNotice && (
+              <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{savedNotice}</span>
+              </div>
+            )}
+
+            {errorNotice && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-semibold flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{errorNotice}</span>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-3">
               <button

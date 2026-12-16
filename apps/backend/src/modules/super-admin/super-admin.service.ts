@@ -489,7 +489,9 @@ export class SuperAdminService {
       await TenantService.updateProfile(tenantId, input.profile);
     }
     if (input.branding) {
-      await TenantService.updateBranding(tenantId, input.branding);
+      await TenantService.updateBranding(tenantId, input.branding, {
+        syncOrganizationProfile: !input.profile,
+      });
     }
     const ctx = await TenantService.getContext(tenantId);
     await AuditLogModel.create({

@@ -224,12 +224,20 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
       try {
         await apiClient.patch(`/super-admin/tenants/${tenantId}/subscription`, payload);
       } catch (err: any) {
-        const msg =
+        const details = err?.response?.data?.error?.details;
+        const detailText =
+          Array.isArray(details) && details.length > 0
+            ? details
+                .map((d: any) => (d?.field ? `${d.field}: ${d.message}` : d?.message || ''))
+                .filter(Boolean)
+                .join(' | ')
+            : '';
+        const baseMsg =
           err?.response?.data?.error?.message ||
           err?.response?.data?.message ||
           err?.message ||
           'Failed to assign subscription plan on server.';
-        throw new Error(msg);
+        throw new Error(detailText ? `${baseMsg} (${detailText})` : baseMsg);
       }
     }
 

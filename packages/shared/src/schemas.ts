@@ -45,6 +45,8 @@ export const CreateTenantSchema = z.object({
 
 const hexColorRegex = /^#[0-9A-Fa-f]{6}$/;
 const hostnameRegex = /^$|^(?!-)[a-zA-Z0-9-]+(\.[a-zA-Z0-9-]+)+$/;
+const optNullish = <T extends z.ZodTypeAny>(schema: T) =>
+  schema.nullish().transform((val): z.infer<T> | undefined => (val === null ? undefined : val));
 
 export const CustomBrandFieldScopeSchema = z.enum([
   'login',
@@ -68,24 +70,24 @@ export const CustomBrandFieldSchema = z.object({
 });
 
 export const OrganizationAddressSchema = z.object({
-  line1: z.string().trim().max(160).optional(),
-  line2: z.string().trim().max(160).optional(),
-  city: z.string().trim().max(80).optional(),
-  state: z.string().trim().max(80).optional(),
-  postalCode: z.string().trim().max(24).optional(),
-  country: z.string().trim().max(80).optional(),
+  line1: optNullish(z.string().trim().max(160)),
+  line2: optNullish(z.string().trim().max(160)),
+  city: optNullish(z.string().trim().max(80)),
+  state: optNullish(z.string().trim().max(80)),
+  postalCode: optNullish(z.string().trim().max(24)),
+  country: optNullish(z.string().trim().max(80)),
 });
 
 export const OrganizationProfileSchema = z.object({
-  legalName: z.string().trim().max(160).optional(),
-  officialEmail: z.string().trim().email('Invalid official email').toLowerCase().or(z.literal('')).optional(),
-  supportPhone: z.string().trim().max(40).optional(),
-  address: OrganizationAddressSchema.optional(),
-  registrationCode: z.string().trim().max(80).optional(),
-  affiliationCode: z.string().trim().max(80).optional(),
-  signatoryName: z.string().trim().max(100).optional(),
-  signatoryTitle: z.string().trim().max(100).optional(),
-  signatoryStampUrl: z.string().trim().max(250000).optional(),
+  legalName: optNullish(z.string().trim().max(160)),
+  officialEmail: optNullish(z.string().trim().email('Invalid official email').toLowerCase().or(z.literal(''))),
+  supportPhone: optNullish(z.string().trim().max(40)),
+  address: optNullish(OrganizationAddressSchema),
+  registrationCode: optNullish(z.string().trim().max(80)),
+  affiliationCode: optNullish(z.string().trim().max(80)),
+  signatoryName: optNullish(z.string().trim().max(100)),
+  signatoryTitle: optNullish(z.string().trim().max(100)),
+  signatoryStampUrl: optNullish(z.string().trim().max(250000)),
   customVisibleFields: z.array(CustomBrandFieldSchema).max(100).optional(),
 });
 
@@ -126,7 +128,7 @@ export const LoginExperienceConfigSchema = z.object({
 export const WhiteLabelBrandingSchema = z.object({
   enabled: z.boolean().default(true),
   appName: z.string().trim().min(2, 'App name must be 2–28 characters').max(28, 'App name max 28 characters'),
-  tagline: z.string().trim().min(2, 'Tagline is required').max(80),
+  tagline: z.string().trim().min(2, 'Tagline is required').max(160),
   customDomain: z
     .string()
     .trim()
@@ -135,29 +137,29 @@ export const WhiteLabelBrandingSchema = z.object({
     .max(120)
     .default(''),
   domainVerified: z.boolean().optional(),
-  cnameTarget: z.string().trim().max(120).optional(),
-  verificationToken: z.string().trim().max(120).optional(),
-  sslStatus: z.enum(['pending', 'active', 'failed']).optional(),
-  verifiedAt: z.string().optional(),
-  logoUrl: z.string().trim().max(750000).optional(),
-  faviconUrl: z.string().trim().max(750000).optional(),
+  cnameTarget: optNullish(z.string().trim().max(120)),
+  verificationToken: optNullish(z.string().trim().max(120)),
+  sslStatus: optNullish(z.enum(['pending', 'active', 'failed'])),
+  verifiedAt: optNullish(z.string()),
+  logoUrl: optNullish(z.string().trim().max(750000)),
+  faviconUrl: optNullish(z.string().trim().max(750000)),
   primaryColor: z.string().trim().regex(hexColorRegex, 'Use a 6-digit hex color like #4F46E5'),
   secondaryColor: z.string().trim().regex(hexColorRegex, 'Use a 6-digit hex color like #0F172A'),
-  welcomeHeadline: z.string().trim().min(3, 'Welcome headline required').max(120),
-  welcomeDescription: z.string().trim().min(6, 'Business description required').max(300),
-  supportEmail: z.string().trim().email('Valid support email required').toLowerCase(),
-  supportPhone: z.string().trim().max(40).optional(),
-  legalName: z.string().trim().max(160).optional(),
-  addressSummary: z.string().trim().max(300).optional(),
-  footerText: z.string().trim().min(2, 'Footer text required').max(140),
+  welcomeHeadline: z.string().trim().min(2, 'Welcome headline required').max(160),
+  welcomeDescription: z.string().trim().min(4, 'Business description required').max(400),
+  supportEmail: z.string().trim().email('Valid support email required').toLowerCase().or(z.literal('')),
+  supportPhone: optNullish(z.string().trim().max(40)),
+  legalName: optNullish(z.string().trim().max(160)),
+  addressSummary: optNullish(z.string().trim().max(300)),
+  footerText: z.string().trim().min(2, 'Footer text required').max(200),
   terminology: z.object({
-    customerLabel: z.string().trim().min(2).max(24),
-    staffLabel: z.string().trim().min(2).max(24),
-    workspaceLabel: z.string().trim().min(2).max(24),
+    customerLabel: z.string().trim().min(2).max(40),
+    staffLabel: z.string().trim().min(2).max(40),
+    workspaceLabel: z.string().trim().min(2).max(40),
   }),
   hidePlatformBadge: z.boolean().optional(),
   customVisibleFields: z.array(CustomBrandFieldSchema).max(100).optional(),
-  loginExperience: LoginExperienceConfigSchema.partial().optional(),
+  loginExperience: optNullish(LoginExperienceConfigSchema.partial()),
 });
 
 export const VerifyCustomDomainSchema = z.object({

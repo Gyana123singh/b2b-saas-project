@@ -121,11 +121,14 @@ export class TenantService {
 
     return {
       tenantId: tenant._id.toString(),
+      id: tenant._id.toString(),
       slug: tenant.slug,
       name: tenant.name,
       industry: tenant.industry,
       currency: tenant.currency,
       timezone: tenant.timezone,
+      website: tenant.website || '',
+      taxIdentifier: tenant.taxIdentifier || tenant.organizationProfile?.registrationCode || '',
       customDomain: tenant.customDomain || tenant.branding?.customDomain,
       branding: await this.getBranding(tenantId),
       organizationProfile: tenant.organizationProfile || {},
@@ -589,7 +592,8 @@ export class TenantService {
 
   public static async updateBranding(
     tenantId: string,
-    input: Partial<z.infer<typeof WhiteLabelBrandingSchema>>
+    input: Partial<z.infer<typeof WhiteLabelBrandingSchema>>,
+    options?: { syncOrganizationProfile?: boolean }
   ) {
     const current = await TenantModel.findById(tenantId);
     if (!current) throw new NotFoundError('Tenant workspace not found');
@@ -646,15 +650,39 @@ export class TenantService {
       }
     }
 
-    const prevDomain = current.customDomain || '';
+    const prevDomain = (current.customDomain || current.branding?.customDomain || '').trim().toLowerCase();
     const domainChanged = normalizedDomain !== prevDomain;
     const verificationToken =
       current.branding?.verificationToken || `bos-verify=${current.slug}`;
     const cnameTarget = current.branding?.cnameTarget || 'app.barinatech.online';
+    const computedAddressSummary =
+      formatOrganizationAddress(current.organizationProfile?.address) ||
+      input.addressSummary ||
+      current.branding?.addressSummary ||
+      '';
+    const preserveOrgProfile = options?.syncOrganizationProfile === false;
+
+    const cleanInputBranding: Record<string, any> = {};
+    for (const [k, v] of Object.entries(input || {})) {
+      if (v !== null && v !== undefined) {
+        cleanInputBranding[k] = v;
+      }
+    }
 
     const mergedBranding: IWhiteLabelBranding = {
       ...buildDefaultBranding(current),
-      ...input,
+      ...(current.branding || {}),
+      ...cleanInputBranding,
+      ...(preserveOrgProfile && current.organizationProfile?.legalName
+        ? { legalName: current.organizationProfile.legalName }
+        : {}),
+      ...(preserveOrgProfile && current.organizationProfile?.supportPhone !== undefined
+        ? { supportPhone: current.organizationProfile.supportPhone }
+        : {}),
+      ...(preserveOrgProfile && current.organizationProfile?.officialEmail
+        ? { supportEmail: current.organizationProfile.officialEmail }
+        : {}),
+      addressSummary: computedAddressSummary,
       customDomain: normalizedDomain,
       domainVerified:
         normalizedDomain && !domainChanged
@@ -662,7 +690,7 @@ export class TenantService {
           : false,
       sslStatus:
         normalizedDomain && !domainChanged
-          ? current.branding?.sslStatus || (current.branding?.domainVerified ? 'active' : 'pending')
+          ? input.sslStatus || current.branding?.sslStatus || (current.branding?.domainVerified ? 'active' : 'pending')
           : 'pending',
       cnameTarget,
       verificationToken,
@@ -676,13 +704,18 @@ export class TenantService {
         : current.branding?.loginExperience,
     };
 
-    const nextOrgProfile = {
-      ...(current.organizationProfile || {}),
-      ...(input.legalName ? { legalName: input.legalName } : {}),
-      ...(input.supportPhone !== undefined ? { supportPhone: input.supportPhone } : {}),
-      ...(input.supportEmail ? { officialEmail: input.supportEmail } : {}),
-      customVisibleFields: customFields,
-    };
+    const nextOrgProfile = preserveOrgProfile
+      ? {
+          ...(current.organizationProfile || {}),
+          customVisibleFields: customFields,
+        }
+      : {
+          ...(current.organizationProfile || {}),
+          ...(input.legalName ? { legalName: input.legalName } : {}),
+          ...(input.supportPhone !== undefined ? { supportPhone: input.supportPhone } : {}),
+          ...(input.supportEmail ? { officialEmail: input.supportEmail } : {}),
+          customVisibleFields: customFields,
+        };
 
     const updated = await TenantModel.findByIdAndUpdate(
       tenantId,
@@ -690,7 +723,7 @@ export class TenantService {
         $set: {
           branding: mergedBranding,
           organizationProfile: nextOrgProfile,
-          ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
+          ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl || '' } : {}),
           ...(normalizedDomain ? { customDomain: normalizedDomain } : {}),
         },
         ...(normalizedDomain ? {} : { $unset: { customDomain: 1 } }),
