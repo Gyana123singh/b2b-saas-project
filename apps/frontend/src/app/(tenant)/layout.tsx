@@ -48,7 +48,13 @@ import {
   resolveTenantEntitlements,
 } from '@businessos/shared';
 import { INDUSTRY_REGISTRY, INDUSTRY_ROLES, IIndustryPreviewRole } from '@/config/industry-config';
-import { getContrastTextColor, resolveTenantBranding } from '@/lib/white-label';
+import {
+  doesTenantMatchScopedDomain,
+  getContrastTextColor,
+  isPlatformRootHostClient,
+  normalizeClientHost,
+  resolveTenantBranding,
+} from '@/lib/white-label';
 import { CustomVisibleFieldsBar } from '@/components/branding/CustomVisibleFieldsBar';
 
 // =========================================================================
@@ -274,11 +280,28 @@ export default function MasterTenantLayout({ children }: { children: React.React
   } = useAuthStore();
   const { plans, hydrate: hydratePlans } = useSubscriptionStore();
 
+  const browserCustomHost =
+    typeof window !== 'undefined' && !isPlatformRootHostClient(window.location.hostname)
+      ? normalizeClientHost(window.location.hostname)
+      : '';
+  const hasDomainMismatch = Boolean(
+    _hasHydrated &&
+      isAuthenticated &&
+      user &&
+      browserCustomHost &&
+      (user.isPlatformAdmin || !doesTenantMatchScopedDomain(activeTenant, browserCustomHost, null))
+  );
+
   useEffect(() => {
     if (_hasHydrated && (!isAuthenticated || !user)) {
       router.replace('/login');
+      return;
     }
-  }, [_hasHydrated, isAuthenticated, user, router]);
+    if (hasDomainMismatch) {
+      logout();
+      router.replace('/login?domain_mismatch=1');
+    }
+  }, [_hasHydrated, isAuthenticated, user, hasDomainMismatch, logout, router]);
 
   useEffect(() => {
     hydratePlans();
@@ -304,6 +327,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
 
   // Active industry definition, White-Label Brand & Plan Entitlement Resolution
   const isSuperAdmin = Boolean(user?.isPlatformAdmin);
+  const canSwitchIndustry = isSuperAdmin && !browserCustomHost;
   const currentIndustryKey = (activeTenant?.industry as IndustryType) || IndustryType.EDUCATION;
   const industryDef = INDUSTRY_REGISTRY[currentIndustryKey] || INDUSTRY_REGISTRY[IndustryType.EDUCATION];
   const activeBranding = resolveTenantBranding(activeTenant);
@@ -453,7 +477,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
     [availableIndustryRoles]
   );
 
-  if (!_hasHydrated || !isAuthenticated || !user) {
+  if (!_hasHydrated || !isAuthenticated || !user || hasDomainMismatch) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center text-xs text-slate-500">
         Verifying workspace session...
@@ -502,7 +526,7 @@ export default function MasterTenantLayout({ children }: { children: React.React
                     </div>
                   );
 
-                  if (!isSuperAdmin) {
+                  if (!canSwitchIndustry) {
                     return (
                       <div className="w-full flex items-center p-1.5 rounded-card text-left">
                         {brandHeaderIdentity}
@@ -521,8 +545,8 @@ export default function MasterTenantLayout({ children }: { children: React.React
                   );
                 })()}
 
-                {/* Searchable Industry Dropdown Modal/Card (Super Admin only) */}
-                {isSuperAdmin && showIndustryDropdown && (
+                {/* Searchable Industry Dropdown Modal/Card (Super Admin only on platform portal) */}
+                {canSwitchIndustry && showIndustryDropdown && (
                   <div className="absolute top-12 left-0 w-80 bg-white rounded-2xl shadow-2xl border border-line p-2 z-50 animate-in fade-in zoom-in-95 duration-100">
                     <div className="px-2 py-1.5 border-b border-line mb-2">
                       <div className="flex items-center justify-between">

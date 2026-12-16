@@ -78,7 +78,7 @@ export function createApp(): Application {
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Id', 'X-Branch-Id'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Tenant-Id', 'X-Branch-Id', 'X-Tenant-Host'],
     })
   );
 

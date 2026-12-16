@@ -21,6 +21,7 @@ import {
   ShieldCheck,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   CustomBrandFieldScope,
@@ -33,6 +34,7 @@ import {
   SubscriptionStatus,
 } from '@businessos/shared';
 import { apiClient } from '@/lib/api-client';
+import { isRenderableImageSrc, processImageUpload } from '@/lib/image-upload';
 import { connectSuperAdminSocket, isLiveSuperAdminToken } from '@/lib/super-admin-socket';
 import { useAuthStore } from '@/store/auth-store';
 import { useSubscriptionStore } from '@/store/subscription-store';
@@ -78,6 +80,9 @@ function SuperAdminWhiteLabelInner() {
   const [socketConnected, setSocketConnected] = useState(false);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [uploadingField, setUploadingField] = useState<'logoUrl' | 'faviconUrl' | null>(null);
+  const [brokenLogo, setBrokenLogo] = useState(false);
+  const [brokenFavicon, setBrokenFavicon] = useState(false);
   const [tenantSearch, setTenantSearch] = useState('');
   const [selectedTenantId, setSelectedTenantId] = useState<string>('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -272,6 +277,8 @@ function SuperAdminWhiteLabelInner() {
     setAllowCustomDomainOverride(ent.featureFlags.customDomainEnabled);
     setAllowHideBadgeOverride(ent.featureFlags.hidePlatformBadgeAllowed);
     setErrorNotice(null);
+    setBrokenLogo(false);
+    setBrokenFavicon(false);
   }, [selectedTenant, tenantAssignments, plans]);
 
   const filteredTenants = useMemo(() => {
@@ -320,6 +327,8 @@ function SuperAdminWhiteLabelInner() {
         },
         branding: {
           ...brandForm,
+          logoUrl: isRenderableImageSrc(brandForm.logoUrl) ? brandForm.logoUrl?.trim() : '',
+          faviconUrl: isRenderableImageSrc(brandForm.faviconUrl) ? brandForm.faviconUrl?.trim() : '',
           hidePlatformBadge: allowHideBadgeOverride ? Boolean(brandForm.hidePlatformBadge) : false,
           customVisibleFields: customFields,
         },
@@ -366,22 +375,38 @@ function SuperAdminWhiteLabelInner() {
     }
   };
 
-  const handleImageUpload = (
+  const handleImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     field: 'logoUrl' | 'faviconUrl'
   ) => {
     const file = e.target.files?.[0];
-    if (!file || file.size > 512 * 1024) {
-      if (file) setErrorNotice('Select an image under 512 KB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setBrandForm((p) => ({ ...p, [field]: reader.result as string }));
+    e.target.value = '';
+    if (!file || !selectedTenant) return;
+    setErrorNotice(null);
+    setUploadingField(field);
+    try {
+      const dataUrl = await processImageUpload(file, {
+        maxDimension: field === 'faviconUrl' ? 128 : 480,
+      });
+      setBrandForm((p) => ({ ...p, [field]: dataUrl }));
+      if (field === 'logoUrl') setBrokenLogo(false);
+      else setBrokenFavicon(false);
+
+      if (isLiveSession) {
+        await updateTenantWhiteLabelById(selectedTenant.id, {
+          branding: { [field]: dataUrl },
+        });
+        await fetchRemoteTenants();
       }
-    };
-    reader.readAsDataURL(file);
+      setSavedNotice(
+        `${field === 'logoUrl' ? 'Brand Logo' : 'Browser Favicon'} uploaded and synced for ${selectedTenant.name}.`
+      );
+      setTimeout(() => setSavedNotice(null), 3500);
+    } catch (err: any) {
+      setErrorNotice(err?.message || 'Unable to upload selected image.');
+    } finally {
+      setUploadingField(null);
+    }
   };
 
   const handleAddField = () => {
@@ -895,23 +920,49 @@ function SuperAdminWhiteLabelInner() {
                       style={{ backgroundColor: brandForm.primaryColor, color: primaryContrast }}
                       className="w-10 h-10 rounded-xl flex items-center justify-center font-bold overflow-hidden shrink-0"
                     >
-                      {brandForm.logoUrl ? (
-                        <img src={brandForm.logoUrl} alt="Logo" className="w-full h-full object-cover" />
+                      {isRenderableImageSrc(brandForm.logoUrl) && !brokenLogo ? (
+                        <img
+                          src={brandForm.logoUrl!.trim()}
+                          alt="Logo"
+                          onError={() => setBrokenLogo(true)}
+                          className="w-full h-full object-cover"
+                        />
                       ) : (
                         brandForm.appName.slice(0, 1).toUpperCase()
                       )}
                     </div>
-                    <input
-                      type="text"
-                      value={brandForm.logoUrl || ''}
-                      onChange={(e) => setBrandForm((p) => ({ ...p, logoUrl: e.target.value }))}
-                      placeholder="Logo image URL or upload..."
-                      className="flex-1 p-2 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                    />
+                    <div className="flex-1 relative flex items-center">
+                      <input
+                        type="url"
+                        name="wl_brand_logo_src"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        value={isRenderableImageSrc(brandForm.logoUrl) ? brandForm.logoUrl || '' : ''}
+                        onChange={(e) => {
+                          setBrokenLogo(false);
+                          setBrandForm((p) => ({ ...p, logoUrl: e.target.value }));
+                        }}
+                        placeholder="https://... or upload logo"
+                        className="w-full p-2 pr-8 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                      />
+                      {brandForm.logoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBrokenLogo(false);
+                            setBrandForm((p) => ({ ...p, logoUrl: '' }));
+                          }}
+                          title="Clear logo"
+                          className="absolute right-2 text-slate-400 hover:text-white"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
                     <ImageIcon className="w-3.5 h-3.5" />
-                    <span>Upload Brand Logo</span>
+                    <span>{uploadingField === 'logoUrl' ? 'Uploading Logo...' : 'Upload Brand Logo (up to 5 MB)'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -924,23 +975,49 @@ function SuperAdminWhiteLabelInner() {
                 <div className="p-3 rounded-2xl bg-slate-950 border border-slate-800 space-y-2">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-xl bg-slate-900 border border-slate-700 flex items-center justify-center overflow-hidden shrink-0">
-                      {brandForm.faviconUrl ? (
-                        <img src={brandForm.faviconUrl} alt="Favicon" className="w-6 h-6 object-contain" />
+                      {isRenderableImageSrc(brandForm.faviconUrl) && !brokenFavicon ? (
+                        <img
+                          src={brandForm.faviconUrl!.trim()}
+                          alt="Favicon"
+                          onError={() => setBrokenFavicon(true)}
+                          className="w-6 h-6 object-contain"
+                        />
                       ) : (
                         <Globe className="w-4 h-4 text-slate-500" />
                       )}
                     </div>
-                    <input
-                      type="text"
-                      value={brandForm.faviconUrl || ''}
-                      onChange={(e) => setBrandForm((p) => ({ ...p, faviconUrl: e.target.value }))}
-                      placeholder="Browser Favicon URL..."
-                      className="flex-1 p-2 rounded-lg bg-slate-900 border border-slate-700 text-white"
-                    />
+                    <div className="flex-1 relative flex items-center">
+                      <input
+                        type="url"
+                        name="wl_brand_favicon_src"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        value={isRenderableImageSrc(brandForm.faviconUrl) ? brandForm.faviconUrl || '' : ''}
+                        onChange={(e) => {
+                          setBrokenFavicon(false);
+                          setBrandForm((p) => ({ ...p, faviconUrl: e.target.value }));
+                        }}
+                        placeholder="https://... or upload favicon"
+                        className="w-full p-2 pr-8 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                      />
+                      {brandForm.faviconUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBrokenFavicon(false);
+                            setBrandForm((p) => ({ ...p, faviconUrl: '' }));
+                          }}
+                          title="Clear favicon"
+                          className="absolute right-2 text-slate-400 hover:text-white"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
                     <ImageIcon className="w-3.5 h-3.5" />
-                    <span>Upload Favicon</span>
+                    <span>{uploadingField === 'faviconUrl' ? 'Uploading Favicon...' : 'Upload Favicon (up to 5 MB)'}</span>
                     <input
                       type="file"
                       accept="image/*"

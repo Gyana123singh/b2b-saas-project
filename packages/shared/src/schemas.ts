@@ -23,6 +23,8 @@ export const RegisterUserSchema = z.object({
 export const LoginSchema = z.object({
   email: z.string().email('Invalid email address').toLowerCase().trim(),
   password: z.string().min(1, 'Password is required'),
+  customDomain: z.string().trim().max(255).optional(),
+  tenantSlug: z.string().trim().max(100).optional(),
 });
 
 export const RefreshTokenSchema = z.object({
@@ -137,8 +139,8 @@ export const WhiteLabelBrandingSchema = z.object({
   verificationToken: z.string().trim().max(120).optional(),
   sslStatus: z.enum(['pending', 'active', 'failed']).optional(),
   verifiedAt: z.string().optional(),
-  logoUrl: z.string().trim().max(250000).optional(),
-  faviconUrl: z.string().trim().max(250000).optional(),
+  logoUrl: z.string().trim().max(750000).optional(),
+  faviconUrl: z.string().trim().max(750000).optional(),
   primaryColor: z.string().trim().regex(hexColorRegex, 'Use a 6-digit hex color like #4F46E5'),
   secondaryColor: z.string().trim().regex(hexColorRegex, 'Use a 6-digit hex color like #0F172A'),
   welcomeHeadline: z.string().trim().min(3, 'Welcome headline required').max(120),
@@ -171,7 +173,7 @@ export const UpdateTenantSchema = z.object({
   name: z.string().min(2).max(100).optional(),
   currency: z.string().length(3).optional(),
   timezone: z.string().optional(),
-  logoUrl: z.string().trim().max(250000).optional(),
+  logoUrl: z.string().trim().max(750000).optional(),
   customDomain: z.string().trim().toLowerCase().regex(hostnameRegex).optional(),
   website: z.string().url().or(z.literal('')).optional(),
   taxIdentifier: z.string().max(80).optional(),
@@ -443,7 +445,7 @@ export const CreateSuperAdminTenantSchema = z.object({
   tagline: z.string().trim().max(80).optional(),
   primaryColor: z.string().trim().regex(hexColorRegex).optional(),
   secondaryColor: z.string().trim().regex(hexColorRegex).optional(),
-  logoUrl: z.string().trim().max(250000).optional(),
+  logoUrl: z.string().trim().max(750000).optional(),
   hidePlatformBadge: z.boolean().optional(),
   customVisibleFields: z.array(CustomBrandFieldSchema).optional(),
 

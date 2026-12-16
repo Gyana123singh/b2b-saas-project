@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { IndustryType } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
+import { isPlatformRootHostClient } from '@/lib/white-label';
 import { useAuthStore } from '@/store/auth-store';
 import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 
@@ -131,11 +132,19 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
   const router = useRouter();
   const { user, switchIndustry, logout, isAuthenticated, _hasHydrated } = useAuthStore();
 
+  const isCustomDomainHost =
+    typeof window !== 'undefined' && !isPlatformRootHostClient(window.location.hostname);
+
   useEffect(() => {
+    if (isCustomDomainHost) {
+      logout();
+      router.replace('/login');
+      return;
+    }
     if (_hasHydrated && (!isAuthenticated || !user?.isPlatformAdmin)) {
       router.replace('/login');
     }
-  }, [_hasHydrated, isAuthenticated, user?.isPlatformAdmin, router]);
+  }, [isCustomDomainHost, _hasHydrated, isAuthenticated, user?.isPlatformAdmin, logout, router]);
 
   const handleLogout = () => {
     logout();
@@ -170,7 +179,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
 
   const allIndustries = Object.values(INDUSTRY_REGISTRY).filter((i) => i.id !== IndustryType.CUSTOM);
 
-  if (!_hasHydrated || !isAuthenticated || !user?.isPlatformAdmin) {
+  if (isCustomDomainHost || !_hasHydrated || !isAuthenticated || !user?.isPlatformAdmin) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-xs text-slate-400">
         Verifying Super Admin session...

@@ -1,5 +1,6 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 import { useAuthStore } from '../store/auth-store';
+import { getScopedCustomDomainFromBrowser } from './white-label';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 
@@ -10,10 +11,11 @@ export const apiClient = axios.create({
   },
 });
 
-// Request Interceptor: Injects Auth Bearer Token, X-Tenant-Id, and X-Branch-Id
+// Request Interceptor: Injects Auth Bearer Token, X-Tenant-Id, X-Branch-Id, and X-Tenant-Host
 apiClient.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const { tokens, activeTenant, activeBranchId } = useAuthStore.getState();
+    const scopedHost = getScopedCustomDomainFromBrowser();
 
     if (tokens?.accessToken) {
       config.headers.Authorization = `Bearer ${tokens.accessToken}`;
@@ -25,6 +27,10 @@ apiClient.interceptors.request.use(
 
     if (activeBranchId) {
       config.headers['X-Branch-Id'] = activeBranchId;
+    }
+
+    if (scopedHost) {
+      config.headers['X-Tenant-Host'] = scopedHost;
     }
 
     return config;

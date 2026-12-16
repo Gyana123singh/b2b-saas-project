@@ -690,7 +690,7 @@ export class TenantService {
         $set: {
           branding: mergedBranding,
           organizationProfile: nextOrgProfile,
-          logoUrl: input.logoUrl || current.logoUrl,
+          ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl } : {}),
           ...(normalizedDomain ? { customDomain: normalizedDomain } : {}),
         },
         ...(normalizedDomain ? {} : { $unset: { customDomain: 1 } }),

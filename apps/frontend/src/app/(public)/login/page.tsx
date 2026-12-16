@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { useStaffDirectoryStore } from '@/store/staff-directory-store';
 import { INDUSTRY_ROLES } from '@/config/industry-config';
-import { IndustryType } from '@businessos/shared';
+import { IndustryType, IPublicTenantResolution } from '@businessos/shared';
 import {
   ArrowRight,
   Building2,
@@ -24,8 +24,12 @@ import {
   Sparkles,
 } from 'lucide-react';
 import {
+  doesTenantMatchScopedDomain,
   getContrastTextColor,
+  getScopedCustomDomainFromBrowser,
   hexToRgba,
+  isPlatformRootHostClient,
+  normalizeClientHost,
   resolveLoginExperience,
   resolveTenantBranding,
 } from '@/lib/white-label';
@@ -42,6 +46,17 @@ function LoginInner() {
   const searchParams = useSearchParams();
   const domainParam = searchParams.get('domain');
   const tenantParam = searchParams.get('tenant');
+  const domainMismatchParam = searchParams.get('domain_mismatch');
+
+  const browserCustomDomain =
+    typeof window !== 'undefined' ? getScopedCustomDomainFromBrowser() : null;
+  const cleanDomainParam = domainParam ? normalizeClientHost(domainParam) : '';
+  const effectiveCustomDomain =
+    (cleanDomainParam && !isPlatformRootHostClient(cleanDomainParam) ? cleanDomainParam : '') ||
+    browserCustomDomain ||
+    '';
+  const effectiveSlugScope = !effectiveCustomDomain ? (tenantParam || '').trim().toLowerCase() : '';
+  const isDomainScopedPortal = Boolean(effectiveCustomDomain || effectiveSlugScope);
 
   const {
     activeTenant,
@@ -62,6 +77,18 @@ function LoginInner() {
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [seededAdminEmail, setSeededAdminEmail] = useState<string>('superadmin@businessos.io');
+  const [resolvedScopedTenant, setResolvedScopedTenant] = useState<IPublicTenantResolution | null>(null);
+  const [domainResolutionStatus, setDomainResolutionStatus] = useState<
+    'idle' | 'loading' | 'verified' | 'unverified'
+  >('idle');
+
+  useEffect(() => {
+    if (domainMismatchParam === '1') {
+      setLoginError(
+        'Your previous session belongs to a different organization or domain. Please sign in with credentials authorized for this portal.'
+      );
+    }
+  }, [domainMismatchParam]);
 
   useEffect(() => {
     hydrateBranding();
@@ -76,41 +103,74 @@ function LoginInner() {
   }, [hydrateBranding]);
 
   useEffect(() => {
-    const candidate =
-      domainParam ||
-      tenantParam ||
-      (typeof window !== 'undefined' &&
-      window.location.hostname &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1'
-        ? window.location.hostname
-        : '');
-
-    if (!candidate) return;
-
-    const localMatch = switchTenantByDomain(candidate);
-    if (!localMatch) {
-      apiClient
-        .get(`/tenants/public/resolve?host=${encodeURIComponent(candidate)}`)
-        .then((res) => {
-          if (res.data?.success && res.data.data) {
-            applyResolvedPublicTenant(res.data.data);
-          }
-        })
-        .catch(() => {
-          // Standalone frontend mode fallback
-        });
+    const candidate = effectiveCustomDomain || effectiveSlugScope;
+    if (!candidate) {
+      setResolvedScopedTenant(null);
+      setDomainResolutionStatus('idle');
+      return;
     }
-  }, [domainParam, tenantParam, switchTenantByDomain, applyResolvedPublicTenant]);
+
+    let cancelled = false;
+    setDomainResolutionStatus('loading');
+
+    apiClient
+      .get(`/tenants/public/resolve?host=${encodeURIComponent(candidate)}`)
+      .then((res) => {
+        if (cancelled) return;
+        const resolved = res.data?.success ? (res.data.data as IPublicTenantResolution) : null;
+        if (!resolved) {
+          setResolvedScopedTenant(null);
+          setDomainResolutionStatus('unverified');
+          return;
+        }
+
+        if (effectiveCustomDomain) {
+          const resolvedHost = normalizeClientHost(resolved.branding?.customDomain);
+          if (resolvedHost !== effectiveCustomDomain || !resolved.branding?.domainVerified) {
+            setResolvedScopedTenant(null);
+            setDomainResolutionStatus('unverified');
+            return;
+          }
+        }
+
+        setResolvedScopedTenant(resolved);
+        setDomainResolutionStatus('verified');
+        applyResolvedPublicTenant(resolved);
+      })
+      .catch((err: any) => {
+        if (cancelled) return;
+        // Only fall back to local cache if backend API itself is offline (network error)
+        if (!err?.response) {
+          const localMatch = switchTenantByDomain(candidate);
+          if (
+            localMatch &&
+            doesTenantMatchScopedDomain(localMatch, effectiveCustomDomain || null, effectiveSlugScope || null) &&
+            (!effectiveCustomDomain || Boolean(localMatch.branding?.domainVerified))
+          ) {
+            setDomainResolutionStatus('verified');
+            return;
+          }
+        }
+        setResolvedScopedTenant(null);
+        setDomainResolutionStatus('unverified');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveCustomDomain, effectiveSlugScope, switchTenantByDomain, applyResolvedPublicTenant]);
 
   const branding = resolveTenantBranding(activeTenant);
+  const matchesScopedPortal = doesTenantMatchScopedDomain(
+    activeTenant,
+    effectiveCustomDomain || null,
+    effectiveSlugScope || null
+  );
   const useCustom = Boolean(
     branding.enabled &&
-      (domainParam ||
-        tenantParam ||
-        (typeof window !== 'undefined' &&
-          window.location.hostname !== 'localhost' &&
-          window.location.hostname !== '127.0.0.1'))
+      isDomainScopedPortal &&
+      matchesScopedPortal &&
+      (!effectiveCustomDomain || resolvedScopedTenant || activeTenant?.branding?.domainVerified)
   );
   const canUseCustomLoginLayout =
     useCustom &&
@@ -154,11 +214,23 @@ function LoginInner() {
     setSubmitting(true);
 
     try {
+      if (isDomainScopedPortal && domainResolutionStatus === 'unverified') {
+        setLoginError(
+          `Access denied: Domain '${effectiveCustomDomain || effectiveSlugScope}' is not verified or bound to an active organization.`
+        );
+        return;
+      }
+
       const isSeededSuperAdmin = normalizedEmail === seededAdminEmail.toLowerCase();
 
-      // 1. Seeded Super Admin: authenticate via live backend API first to obtain a real JWT for backend endpoints,
-      //    falling back to .env Next.js check only if backend is unavailable.
+      // 1. Seeded Super Admin: strictly disabled on client white-label domains
       if (isSeededSuperAdmin) {
+        if (isDomainScopedPortal) {
+          setLoginError(
+            `Access denied: Platform Super Admin sign-in is restricted to app.barinatech.online and is not permitted on '${effectiveCustomDomain || effectiveSlugScope}'.`
+          );
+          return;
+        }
         try {
           const liveSa = await apiClient.post('/auth/login', {
             email: normalizedEmail,
@@ -208,21 +280,36 @@ function LoginInner() {
         }
       }
 
-      // 2. Check provisioned Staff & Local Industry accounts BEFORE hitting backend if offline-seeded
+      // 2. Check provisioned Staff & Local Industry accounts BEFORE hitting backend only on root platform portal
       const staffPreCheck = authenticateStaffLogin(normalizedEmail, password);
       const indPreCheck = authenticateLocalIndustryAccount(normalizedEmail, password);
       const hasLocalDemoSeed = staffPreCheck.matched || indPreCheck.matched;
 
-      // 3. Primary authentication via Backend API (for DB-registered users or when backend is up)
+      // 3. Primary authentication via Backend API (always mandatory on white-label custom domains)
       let backendUnavailable = false;
-      if (!hasLocalDemoSeed) {
+      if (isDomainScopedPortal || !hasLocalDemoSeed) {
         try {
           const res = await apiClient.post('/auth/login', {
             email: normalizedEmail,
             password,
+            customDomain: effectiveCustomDomain || undefined,
+            tenantSlug: effectiveSlugScope || undefined,
           });
           if (res.data?.success && res.data.data?.user) {
             const session = res.data.data;
+            if (
+              isDomainScopedPortal &&
+              !doesTenantMatchScopedDomain(
+                session.activeTenant,
+                effectiveCustomDomain || null,
+                effectiveSlugScope || null
+              )
+            ) {
+              setLoginError(
+                `Access denied: Your account is not authorized for domain '${effectiveCustomDomain || effectiveSlugScope}'.`
+              );
+              return;
+            }
             setSession({
               user: session.user,
               tokens: session.tokens,
@@ -242,7 +329,7 @@ function LoginInner() {
           const status = err?.response?.status;
           if (!status || status >= 500) {
             backendUnavailable = true;
-          } else if (status === 401 || status === 403) {
+          } else if (status === 401 || status === 403 || status === 404) {
             setLoginError(err?.response?.data?.message || 'Invalid email or password.');
             return;
           }
@@ -257,11 +344,21 @@ function LoginInner() {
           return;
         }
         const prof = staffAuth.profile;
-        const tenantPair =
-          availableTenants.find((t) => t.tenant.id === prof.tenantId) ||
-          availableTenants.find((t) => t.tenant.id === activeTenant?.id) ||
-          availableTenants[0];
-        const targetTenant = tenantPair?.tenant || activeTenant || undefined;
+        const tenantPair = availableTenants.find((t) => t.tenant.id === prof.tenantId);
+        const targetTenant = tenantPair?.tenant || (!isDomainScopedPortal ? activeTenant || undefined : undefined);
+        if (
+          isDomainScopedPortal &&
+          !doesTenantMatchScopedDomain(
+            targetTenant,
+            effectiveCustomDomain || null,
+            effectiveSlugScope || null
+          )
+        ) {
+          setLoginError(
+            `Access denied: Your staff credentials belong to another organization and are not authorized for '${effectiveCustomDomain || effectiveSlugScope}'.`
+          );
+          return;
+        }
         const industryKey = (targetTenant?.industry as IndustryType) || IndustryType.RESIDENTIAL_COLLEGE;
         const roleDef = (INDUSTRY_ROLES[industryKey] || []).find((r) => r.id === prof.previewRoleId);
 
@@ -312,6 +409,20 @@ function LoginInner() {
               availableTenants[0];
 
         const targetTenant = tenantPair.tenant;
+        if (
+          isDomainScopedPortal &&
+          (!doesTenantMatchScopedDomain(
+            targetTenant,
+            effectiveCustomDomain || null,
+            effectiveSlugScope || null
+          ) ||
+            (effectiveCustomDomain && !targetTenant?.branding?.domainVerified))
+        ) {
+          setLoginError(
+            `Access denied: Account for '${targetTenant?.name || acct.industryLabel}' (${acct.industry}) is not authorized on white-label domain '${effectiveCustomDomain || effectiveSlugScope}'.`
+          );
+          return;
+        }
         const membership = acct.membership || {
           id: `mem-${acct.id}`,
           tenantId: targetTenant.id,

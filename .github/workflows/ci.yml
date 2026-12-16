@@ -46,6 +46,7 @@ jobs:
 
       - name: Run @businessos/backend unit tests
         run: |
+          pnpm --filter @businessos/backend exec tsx --test src/modules/auth/__tests__/domain-isolation.test.ts
           pnpm --filter @businessos/backend exec tsx --test src/modules/jobs/__tests__/jobs-contracts.test.ts
           pnpm --filter @businessos/backend exec tsx --test src/modules/leads/__tests__/leads-contracts.test.ts
 

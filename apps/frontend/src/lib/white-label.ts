@@ -403,3 +403,93 @@ export function hexToRgba(hex: string, alpha: number): string {
   if (!rgb) return `rgba(79, 70, 229, ${alpha})`;
   return `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
 }
+
+export function normalizeClientHost(raw?: string | null): string {
+  if (!raw) return '';
+  let cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return '';
+
+  if (cleaned.startsWith('http://') || cleaned.startsWith('https://')) {
+    try {
+      cleaned = new URL(cleaned).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  } else {
+    cleaned = cleaned.split('/')[0] || '';
+    cleaned = cleaned.split(':')[0] || '';
+  }
+
+  return cleaned.replace(/\.+$/, '').trim();
+}
+
+export function isPlatformRootHostClient(hostname?: string | null): boolean {
+  const clean = normalizeClientHost(hostname);
+  if (!clean) return true;
+
+  const configuredPlatform = normalizeClientHost(process.env.NEXT_PUBLIC_PLATFORM_DOMAIN || 'barinatech.online');
+  const roots = new Set<string>([
+    'localhost',
+    '127.0.0.1',
+    '::1',
+    'barinatech.online',
+    'www.barinatech.online',
+    'app.barinatech.online',
+    'api.barinatech.online',
+    'businessos.io',
+    'www.businessos.io',
+    'app.businessos.io',
+  ]);
+
+  if (configuredPlatform) {
+    roots.add(configuredPlatform);
+    roots.add(`www.${configuredPlatform}`);
+    roots.add(`app.${configuredPlatform}`);
+  }
+
+  return roots.has(clean);
+}
+
+export function getScopedCustomDomainFromBrowser(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const domainQuery = normalizeClientHost(params.get('domain'));
+    if (domainQuery && !isPlatformRootHostClient(domainQuery)) {
+      return domainQuery;
+    }
+  } catch {
+    // Ignore malformed query string cleanly
+  }
+
+  const host = normalizeClientHost(window.location.hostname);
+  if (host && !isPlatformRootHostClient(host)) {
+    return host;
+  }
+
+  return null;
+}
+
+export function doesTenantMatchScopedDomain(
+  tenant: ITenant | null | undefined,
+  scopedDomain?: string | null,
+  scopedSlug?: string | null
+): boolean {
+  const cleanDomain = normalizeClientHost(scopedDomain);
+  const cleanSlug = (scopedSlug || '').trim().toLowerCase();
+
+  if (cleanDomain) {
+    if (!tenant) return false;
+    const tenantDomain = normalizeClientHost(
+      tenant.customDomain || tenant.branding?.customDomain
+    );
+    return Boolean(tenantDomain && tenantDomain === cleanDomain);
+  }
+
+  if (cleanSlug) {
+    if (!tenant) return false;
+    return tenant.slug?.toLowerCase() === cleanSlug;
+  }
+
+  return true;
+}

@@ -7,6 +7,10 @@ import { RoleModel } from '../../database/models/role.model';
 import { BranchModel } from '../../database/models/branch.model';
 import { PlanEntitlementService } from '../../modules/super-admin/plan-entitlement.service';
 import { requestContextStorage } from '../context/request-context';
+import {
+  assertTenantRequestDomainIsolation,
+  extractRequestCustomDomain,
+} from '../utils/domain-scope';
 import { TenantStatus, UserRole, IPermission, ITenantEntitlements } from '@businessos/shared';
 
 export interface TenantContext {
@@ -77,6 +81,28 @@ export async function tenantContextMiddleware(
 
   if (tenant.status === TenantStatus.ARCHIVED) {
     return next(new ForbiddenError('Tenant account has been archived'));
+  }
+
+  // 3b. Enforce White-Label Custom Domain & JWT Domain Pinning Isolation
+  try {
+    const domainScope = extractRequestCustomDomain({
+      xTenantHost: req.headers['x-tenant-host'],
+      xForwardedHost: req.headers['x-forwarded-host'],
+      origin: req.headers.origin,
+      referer: req.headers.referer,
+    });
+    assertTenantRequestDomainIsolation({
+      requestCustomDomain: domainScope.scopedHost,
+      jwtBoundCustomDomain: req.user.boundCustomDomain,
+      jwtBoundTenantId: req.user.tenantId,
+      targetTenant: {
+        id: tenant._id.toString(),
+        customDomain: tenant.customDomain || tenant.branding?.customDomain,
+        domainVerified: Boolean(tenant.branding?.domainVerified),
+      },
+    });
+  } catch (domainErr) {
+    return next(domainErr);
   }
 
   // 4. Branch access evaluation & strict lock for branch-assigned staff

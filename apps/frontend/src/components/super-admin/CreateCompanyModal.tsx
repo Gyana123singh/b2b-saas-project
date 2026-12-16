@@ -24,6 +24,7 @@ import {
   SubscriptionStatus,
 } from '@businessos/shared';
 import { INDUSTRY_REGISTRY } from '@/config/industry-config';
+import { processImageUpload } from '@/lib/image-upload';
 import { useAuthStore } from '@/store/auth-store';
 import { useSubscriptionStore } from '@/store/subscription-store';
 import { useIndustryBlueprintStore } from '@/store/industry-blueprint-store';
@@ -206,22 +207,18 @@ export function CreateCompanyModal({
     }
   };
 
-  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (file.size > 180 * 1024) {
-      setErrorMsg('Please choose a compact logo image under 180 KB (PNG, JPG, or SVG).');
+    try {
+      const dataUrl = await processImageUpload(file, { maxDimension: 480 });
+      setLogoUrl(dataUrl);
+      setErrorMsg(null);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Unable to process selected logo image.');
       bodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setLogoUrl(reader.result);
-        setErrorMsg(null);
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
   const showError = (msg: string) => {

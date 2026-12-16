@@ -11,6 +11,7 @@ export interface AuthenticatedUserPayload {
   tenantSlug?: string;
   planCode?: string;
   industry?: string;
+  boundCustomDomain?: string;
 }
 
 declare global {

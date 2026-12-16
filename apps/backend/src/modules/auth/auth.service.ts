@@ -11,9 +11,16 @@ import { PlanEntitlementService } from '../super-admin/plan-entitlement.service'
 import {
   AppError,
   ConflictError,
+  ForbiddenError,
   UnauthorizedError,
   NotFoundError,
 } from '../../common/errors/app-error';
+import {
+  isPlatformRootHost,
+  normalizeDomainHost,
+  resolveScopedMembershipForDomain,
+  ScopedTenantDescriptor,
+} from '../../common/utils/domain-scope';
 import {
   UserRole,
   TenantStatus,
@@ -195,10 +202,61 @@ export class AuthService {
     ], tokens);
   }
 
-  public static async login(input: LoginInput): Promise<IAuthenticatedUserSession> {
+  private static async findTenantByDomainScope(
+    scopedHost?: string | null,
+    scopedSlug?: string | null
+  ): Promise<any | null> {
+    if (scopedHost) {
+      const verified = await TenantModel.findOne({
+        status: { $ne: TenantStatus.ARCHIVED },
+        'branding.domainVerified': true,
+        $or: [{ customDomain: scopedHost }, { 'branding.customDomain': scopedHost }],
+      });
+      if (verified) return verified;
+
+      return TenantModel.findOne({
+        status: { $ne: TenantStatus.ARCHIVED },
+        $or: [{ customDomain: scopedHost }, { 'branding.customDomain': scopedHost }],
+      });
+    }
+
+    if (scopedSlug) {
+      return TenantModel.findOne({
+        slug: scopedSlug.trim().toLowerCase(),
+        status: { $ne: TenantStatus.ARCHIVED },
+      });
+    }
+
+    return null;
+  }
+
+  private static toScopedDescriptor(t: any): ScopedTenantDescriptor | null {
+    if (!t) return null;
+    return {
+      id: t._id.toString(),
+      slug: t.slug,
+      name: t.name,
+      industry: t.industry,
+      status: t.status,
+      customDomain: t.customDomain || t.branding?.customDomain,
+      domainVerified: Boolean(t.branding?.domainVerified),
+    };
+  }
+
+  public static async login(
+    input: LoginInput,
+    requestScope?: { scopedCustomDomain?: string | null }
+  ): Promise<IAuthenticatedUserSession> {
+    const explicitHost =
+      normalizeDomainHost(requestScope?.scopedCustomDomain) ||
+      (!isPlatformRootHost(input.customDomain) ? normalizeDomainHost(input.customDomain) : null);
+    const scopedSlug = !explicitHost ? input.tenantSlug?.trim().toLowerCase() || null : null;
+
     if (mongoose.connection.readyState !== 1) {
       const normalized = input.email.toLowerCase();
       if (
+        !explicitHost &&
+        !scopedSlug &&
         env.NODE_ENV !== 'production' &&
         normalized === env.SUPER_ADMIN_EMAIL.toLowerCase() &&
         input.password === env.SUPER_ADMIN_PASSWORD
@@ -246,31 +304,53 @@ export class AuthService {
       throw new UnauthorizedError('User account has been deactivated');
     }
 
-    // Update login timestamp
-    user.lastLoginAt = new Date();
-    await user.save();
-
-    // Fetch user tenant memberships
+    // Fetch user tenant memberships before mutating lastLoginAt so rejected domain logins never succeed partially
     const memberships = await TenantMembershipModel.find({
       userId: user._id,
       isActive: true,
     }).populate('tenantId');
 
+    const boundTenantDoc = await this.findTenantByDomainScope(explicitHost, scopedSlug);
+    const scopeAuth = resolveScopedMembershipForDomain({
+      scopedHost: explicitHost,
+      scopedTenantSlug: scopedSlug,
+      boundTenant: this.toScopedDescriptor(boundTenantDoc),
+      user: {
+        id: user._id.toString(),
+        isPlatformAdmin: Boolean(user.isPlatformAdmin),
+      },
+      memberships: memberships.map((m) => ({
+        id: m._id.toString(),
+        tenantId: (m.tenantId as any)?._id
+          ? (m.tenantId as any)._id.toString()
+          : m.tenantId?.toString() || '',
+        isActive: Boolean(m.isActive),
+      })),
+    });
+
+    // Update login timestamp after domain authorization passes
+    user.lastLoginAt = new Date();
+    await user.save();
+
     const availableTenants: { tenant: ITenant; membership: ITenantMembership }[] = [];
     let activeTenant: ITenant | null = null;
     let activeMembership: any = null;
+    const isTenantLocked = Boolean(scopeAuth.boundTenantId);
 
     for (const mem of memberships) {
       const t = mem.tenantId as any;
-      if (t && t.status !== TenantStatus.ARCHIVED) {
-        const formattedTenant = await this.formatTenant(t);
-        const formattedMem = this.formatMembership(mem);
-        availableTenants.push({ tenant: formattedTenant, membership: formattedMem });
+      if (!t || t.status === TenantStatus.ARCHIVED) continue;
+      if (isTenantLocked && t._id.toString() !== scopeAuth.boundTenantId) {
+        continue;
+      }
 
-        if (!activeTenant) {
-          activeTenant = formattedTenant;
-          activeMembership = mem;
-        }
+      const formattedTenant = await this.formatTenant(t);
+      const formattedMem = this.formatMembership(mem);
+      availableTenants.push({ tenant: formattedTenant, membership: formattedMem });
+
+      if (isTenantLocked || !activeTenant) {
+        activeTenant = formattedTenant;
+        activeMembership = mem;
       }
     }
 
@@ -282,6 +362,7 @@ export class AuthService {
       tenantSlug: activeTenant?.slug,
       planCode: activeTenant?.entitlements?.planCode,
       industry: activeTenant?.industry,
+      boundCustomDomain: scopeAuth.boundCustomDomain || undefined,
     });
 
     return this.buildSession(user, activeMembership, activeTenant, availableTenants, tokens);
@@ -307,7 +388,10 @@ export class AuthService {
     return { updatedAt: user.passwordUpdatedAt.toISOString() };
   }
 
-  public static async refreshToken(refreshToken: string): Promise<IAuthTokens> {
+  public static async refreshToken(
+    refreshToken: string,
+    requestCustomDomain?: string | null
+  ): Promise<IAuthTokens> {
     try {
       const decoded = jwt.verify(refreshToken, env.REFRESH_TOKEN_SECRET) as any;
       const user = await UserModel.findById(decoded.userId);
@@ -315,49 +399,133 @@ export class AuthService {
         throw new UnauthorizedError('Invalid session user');
       }
 
+      const reqHost = normalizeDomainHost(requestCustomDomain);
+      const tokenHost = normalizeDomainHost(decoded.boundCustomDomain);
+      if (reqHost && tokenHost && reqHost !== tokenHost) {
+        throw new ForbiddenError(
+          `Access denied: Session bound to '${tokenHost}' cannot refresh on domain '${reqHost}'.`
+        );
+      }
+
+      const effectiveScope = reqHost || tokenHost || null;
+      let resolvedTenantId = decoded.tenantId;
+      let resolvedTenantSlug = decoded.tenantSlug;
+      let resolvedIndustry = decoded.industry;
+
+      if (effectiveScope) {
+        const boundTenantDoc = await this.findTenantByDomainScope(effectiveScope, null);
+        const memberships = await TenantMembershipModel.find({
+          userId: user._id,
+          isActive: true,
+        });
+        const scopeAuth = resolveScopedMembershipForDomain({
+          scopedHost: effectiveScope,
+          boundTenant: this.toScopedDescriptor(boundTenantDoc),
+          user: {
+            id: user._id.toString(),
+            isPlatformAdmin: Boolean(user.isPlatformAdmin),
+          },
+          memberships: memberships.map((m) => ({
+            id: m._id.toString(),
+            tenantId: m.tenantId?.toString() || '',
+            isActive: Boolean(m.isActive),
+          })),
+        });
+        resolvedTenantId = scopeAuth.boundTenantId || resolvedTenantId;
+        if (boundTenantDoc) {
+          resolvedTenantSlug = boundTenantDoc.slug;
+          resolvedIndustry = boundTenantDoc.industry;
+        }
+      }
+
       return this.generateTokens({
         userId: user._id.toString(),
         email: user.email,
         isPlatformAdmin: user.isPlatformAdmin,
-        tenantId: decoded.tenantId,
-        tenantSlug: decoded.tenantSlug,
+        tenantId: resolvedTenantId,
+        tenantSlug: resolvedTenantSlug,
         planCode: decoded.planCode,
-        industry: decoded.industry,
+        industry: resolvedIndustry,
+        boundCustomDomain: effectiveScope || undefined,
       });
     } catch (err) {
+      if (err instanceof AppError) {
+        throw err;
+      }
       throw new UnauthorizedError('Refresh token expired or invalid');
     }
   }
 
-  public static async getMe(userId: string, currentTenantId?: string): Promise<IAuthenticatedUserSession> {
+  public static async getMe(
+    userId: string,
+    currentTenantId?: string,
+    requestCustomDomain?: string | null,
+    jwtBoundCustomDomain?: string | null
+  ): Promise<IAuthenticatedUserSession> {
     const user = await UserModel.findById(userId);
     if (!user) {
       throw new NotFoundError('User profile not found');
     }
+
+    const reqHost = normalizeDomainHost(requestCustomDomain);
+    const jwtHost = normalizeDomainHost(jwtBoundCustomDomain);
+    if (reqHost && jwtHost && reqHost !== jwtHost) {
+      throw new ForbiddenError(
+        `Access denied: Session bound to '${jwtHost}' cannot access domain '${reqHost}'.`
+      );
+    }
+
+    const effectiveHost = reqHost || jwtHost || null;
 
     const memberships = await TenantMembershipModel.find({
       userId: user._id,
       isActive: true,
     }).populate('tenantId');
 
+    const boundTenantDoc = effectiveHost
+      ? await this.findTenantByDomainScope(effectiveHost, null)
+      : null;
+    const scopeAuth = resolveScopedMembershipForDomain({
+      scopedHost: effectiveHost,
+      boundTenant: this.toScopedDescriptor(boundTenantDoc),
+      user: {
+        id: user._id.toString(),
+        isPlatformAdmin: Boolean(user.isPlatformAdmin),
+      },
+      memberships: memberships.map((m) => ({
+        id: m._id.toString(),
+        tenantId: (m.tenantId as any)?._id
+          ? (m.tenantId as any)._id.toString()
+          : m.tenantId?.toString() || '',
+        isActive: Boolean(m.isActive),
+      })),
+    });
+
     const availableTenants: { tenant: ITenant; membership: ITenantMembership }[] = [];
     let activeTenant: ITenant | null = null;
     let activeMembership: any = null;
+    const isTenantLocked = Boolean(scopeAuth.boundTenantId);
 
     for (const mem of memberships) {
       const t = mem.tenantId as any;
-      if (t && t.status !== TenantStatus.ARCHIVED) {
-        const formattedTenant = await this.formatTenant(t);
-        const formattedMem = this.formatMembership(mem);
-        availableTenants.push({ tenant: formattedTenant, membership: formattedMem });
+      if (!t || t.status === TenantStatus.ARCHIVED) continue;
+      if (isTenantLocked && t._id.toString() !== scopeAuth.boundTenantId) {
+        continue;
+      }
 
-        if (currentTenantId && t._id.toString() === currentTenantId) {
-          activeTenant = formattedTenant;
-          activeMembership = mem;
-        } else if (!activeTenant) {
-          activeTenant = formattedTenant;
-          activeMembership = mem;
-        }
+      const formattedTenant = await this.formatTenant(t);
+      const formattedMem = this.formatMembership(mem);
+      availableTenants.push({ tenant: formattedTenant, membership: formattedMem });
+
+      if (isTenantLocked) {
+        activeTenant = formattedTenant;
+        activeMembership = mem;
+      } else if (currentTenantId && t._id.toString() === currentTenantId) {
+        activeTenant = formattedTenant;
+        activeMembership = mem;
+      } else if (!activeTenant) {
+        activeTenant = formattedTenant;
+        activeMembership = mem;
       }
     }
 
@@ -369,6 +537,7 @@ export class AuthService {
       tenantSlug: activeTenant?.slug,
       planCode: activeTenant?.entitlements?.planCode,
       industry: activeTenant?.industry,
+      boundCustomDomain: scopeAuth.boundCustomDomain || undefined,
     });
 
     return this.buildSession(user, activeMembership, activeTenant, availableTenants, tokens);
@@ -382,6 +551,7 @@ export class AuthService {
     tenantSlug?: string;
     planCode?: string;
     industry?: string;
+    boundCustomDomain?: string;
   }): IAuthTokens {
     const accessToken = jwt.sign(payload, env.JWT_SECRET, {
       expiresIn: env.JWT_EXPIRES_IN as any,
