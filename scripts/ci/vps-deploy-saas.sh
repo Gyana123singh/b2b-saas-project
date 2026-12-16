@@ -7,6 +7,9 @@ ARCHIVE="/tmp/barina-saas-ci.tar.gz"
 mkdir -p "$APP_DIR"
 cd "$APP_DIR"
 
+# Clear previous compiled artifacts & Next.js route-cache before extracting fresh build
+rm -rf packages/shared/dist apps/backend/dist apps/frontend/.next
+
 # Extract pre-built bundle cleanly while preserving VPS .env files and private resume storage
 tar -xzf "$ARCHIVE" -C "$APP_DIR"
 

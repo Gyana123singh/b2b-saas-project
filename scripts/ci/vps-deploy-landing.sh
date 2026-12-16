@@ -7,6 +7,9 @@ ARCHIVE="/tmp/barina-landing-ci.tar.gz"
 mkdir -p "$LANDING_DIR"
 cd "$LANDING_DIR"
 
+# Remove previous .next build & Next.js route-cache so stale Dec-12 HTML chunks are never served
+rm -rf .next
+
 # Extract pre-built Next.js bundle while preserving VPS environment files
 tar -xzf "$ARCHIVE" -C "$LANDING_DIR"
 
