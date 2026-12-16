@@ -19,9 +19,29 @@ export class SocketServer {
   }
 
   public init(httpServer: HttpServer): SocketIOServer {
+    const allowedOrigins = [env.CLIENT_URL, env.SUPER_ADMIN_URL].map((u) => {
+      try {
+        return new URL(u).origin;
+      } catch {
+        return u;
+      }
+    });
+
     this.io = new SocketIOServer(httpServer, {
       cors: {
-        origin: env.CLIENT_URL,
+        origin: (requestOrigin, callback) => {
+          if (!requestOrigin) return callback(null, true);
+          if (allowedOrigins.includes(requestOrigin)) return callback(null, true);
+          try {
+            const host = new URL(requestOrigin).hostname.toLowerCase();
+            if (env.NODE_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) {
+              return callback(null, true);
+            }
+          } catch {
+            // reject invalid origin
+          }
+          return callback(new Error(`Socket origin ${requestOrigin} not permitted`), false);
+        },
         credentials: true,
       },
       path: '/socket.io',
@@ -69,6 +89,11 @@ export class SocketServer {
       // Automatically join user personal channel
       socket.join(`user:${user.userId}`);
 
+      // Join platform Super Admin broadcast channel for live lead/ops telemetry
+      if (user.isPlatformAdmin) {
+        socket.join('platform:super-admin');
+      }
+
       // If tenant context exists, join isolated tenant room
       if (tenantId) {
         socket.join(`tenant:${tenantId}`);
@@ -101,6 +126,11 @@ export class SocketServer {
   public emitToTenantRole(tenantId: string, role: string, event: string, data: any): void {
     if (!this.io) return;
     this.io.to(`tenant:${tenantId}:role:${role}`).emit(event, data);
+  }
+
+  public emitToSuperAdmin(event: string, data: any): void {
+    if (!this.io) return;
+    this.io.to('platform:super-admin').emit(event, data);
   }
 }
 

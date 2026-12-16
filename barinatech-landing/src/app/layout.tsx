@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Script from 'next/script';
 import './globals.css';
 import { SmoothScrollProvider } from '@/components/layout/SmoothScrollProvider';
 import { Navbar } from '@/components/layout/Navbar';
@@ -169,6 +170,10 @@ export default function RootLayout({
           <Footer />
           <WhatsAppFloatingCta />
         </SmoothScrollProvider>
+        <Script
+          src={`${process.env.NEXT_PUBLIC_API_URL || 'https://api.barinatech.online/api/v1'}/leads/public/widget.js`}
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   );

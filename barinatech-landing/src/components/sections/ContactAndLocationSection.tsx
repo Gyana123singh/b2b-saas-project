@@ -2,8 +2,10 @@
 
 import React, { useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Globe,
+  Loader2,
   Mail,
   MapPin,
   MessageSquare,
@@ -21,21 +23,85 @@ const SERVICE_OPTIONS = [
   'Complete Web + Mobile + SaaS Bundle',
 ];
 
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.barinatech.online/api/v1';
+
+interface CapturedReceipt {
+  id: string;
+  leadCode: string;
+  fullName: string;
+  createdAtIst: string;
+}
+
 export function ContactAndLocationSection() {
-  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [receipt, setReceipt] = useState<CapturedReceipt | null>(null);
   const [formState, setFormState] = useState({
     fullName: '',
     organization: '',
     phone: '',
+    email: '',
     serviceType: SERVICE_OPTIONS[0],
     industry: INDUSTRY_VERTICALS[0].name,
     message: '',
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formState.fullName.trim() || !formState.phone.trim()) return;
-    setSubmitted(true);
+    setSubmitError('');
+    if (!formState.fullName.trim() || !formState.phone.trim()) {
+      setSubmitError('Please enter your Full Name and Phone / WhatsApp number.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const urlParams =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const payload = {
+        fullName: formState.fullName.trim(),
+        organizationName: formState.organization.trim() || undefined,
+        phone: formState.phone.trim(),
+        email: formState.email.trim() || undefined,
+        buildTarget: formState.serviceType,
+        industryVertical: formState.industry,
+        projectScope: formState.message.trim() || undefined,
+        sourceDomain:
+          typeof window !== 'undefined' && window.location.hostname
+            ? window.location.hostname
+            : COMPANY_INFO.domain,
+        sourcePageUrl: typeof window !== 'undefined' ? window.location.href : COMPANY_INFO.websiteUrl,
+        referrerUrl: typeof document !== 'undefined' ? document.referrer || undefined : undefined,
+        utmSource: urlParams?.get('utm_source') || undefined,
+        utmMedium: urlParams?.get('utm_medium') || undefined,
+        utmCampaign: urlParams?.get('utm_campaign') || undefined,
+        integrationMode: 'BARINA_LANDING',
+      };
+
+      const widget = typeof window !== 'undefined' ? (window as any).BarinaLeads : null;
+      let result: CapturedReceipt;
+
+      if (widget && typeof widget.capture === 'function') {
+        result = await widget.capture(payload);
+      } else {
+        const res = await fetch(`${API_BASE_URL}/leads/public/capture`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const json = await res.json();
+        if (!res.ok || !json?.success) {
+          throw new Error(json?.error?.message || 'Unable to submit request right now.');
+        }
+        result = json.data as CapturedReceipt;
+      }
+
+      setReceipt(result);
+    } catch (err: any) {
+      setSubmitError(err?.message || 'Unable to connect to BarinaTech CRM. Please call or WhatsApp us.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -139,20 +205,25 @@ export function ContactAndLocationSection() {
             </GlassCard>
           </Reveal>
 
-          {/* Interactive Walkthrough Request Form */}
+          {/* Interactive Real-Time CRM Walkthrough Request Form */}
           <Reveal delay={0.1} className="lg:col-span-7">
             <GlassCard variant="light" className="h-full p-8">
-              {submitted ? (
-                <div className="h-full flex flex-col items-center justify-center text-center py-12 space-y-4">
+              {receipt ? (
+                <div className="h-full flex flex-col items-center justify-center text-center py-10 space-y-4">
                   <div className="h-14 w-14 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
                     <CheckCircle2 className="w-7 h-7" />
                   </div>
-                  <h3 className="text-2xl font-bold text-brand-navy">Walkthrough Request Ready</h3>
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-xs font-mono font-bold text-indigo-700">
+                    Live Reference: {receipt.leadCode}
+                  </div>
+                  <h3 className="text-2xl font-bold text-brand-navy">
+                    Inquiry Delivered in Real Time
+                  </h3>
                   <p className="text-sm text-slate-600 max-w-md leading-relaxed">
-                    Thank you, <span className="text-brand-navy font-semibold">{formState.fullName}</span>.
-                    For immediate discussion on{' '}
-                    <span className="text-[#2255EE] font-semibold">{formState.serviceType}</span>,
-                    call our Bhubaneswar office directly at{' '}
+                    Thank you, <span className="text-brand-navy font-semibold">{receipt.fullName}</span>.
+                    Your inquiry for{' '}
+                    <span className="text-[#2255EE] font-semibold">{formState.serviceType}</span>{' '}
+                    has been synced to our BarinaTech team ({receipt.createdAtIst}). For urgent queries, reach us at{' '}
                     <a href={COMPANY_INFO.phoneHref} className="underline font-mono text-brand-navy font-semibold">
                       {COMPANY_INFO.phoneDisplay}
                     </a>
@@ -160,19 +231,30 @@ export function ContactAndLocationSection() {
                   </p>
                   <div className="flex flex-wrap justify-center gap-3 pt-2">
                     <a
-                      href={`mailto:${COMPANY_INFO.email}?subject=${encodeURIComponent(
-                        `BarinaTech Demo Request — ${formState.organization || formState.fullName}`,
-                      )}&body=${encodeURIComponent(
-                        `Name: ${formState.fullName}\nOrganization: ${formState.organization}\nPhone: ${formState.phone}\nService: ${formState.serviceType}\nIndustry: ${formState.industry}\nRequirements: ${formState.message}`,
+                      href={`${COMPANY_INFO.whatsappHref}?text=${encodeURIComponent(
+                        `Hi BarinaTech, I just submitted inquiry ${receipt.leadCode} for ${formState.serviceType} (${formState.organization || formState.fullName}).`
                       )}`}
-                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-white"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white transition"
                     >
-                      <Mail className="w-4 h-4" />
-                      <span>Send via Email Client</span>
+                      <MessageSquare className="w-4 h-4" />
+                      <span>Fast-Track on WhatsApp</span>
                     </a>
                     <button
                       type="button"
-                      onClick={() => setSubmitted(false)}
+                      onClick={() => {
+                        setReceipt(null);
+                        setFormState({
+                          fullName: '',
+                          organization: '',
+                          phone: '',
+                          email: '',
+                          serviceType: SERVICE_OPTIONS[0],
+                          industry: INDUSTRY_VERTICALS[0].name,
+                          message: '',
+                        });
+                      }}
                       className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-brand-navy hover:bg-slate-50"
                     >
                       Submit Another Request
@@ -180,16 +262,22 @@ export function ContactAndLocationSection() {
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form onSubmit={handleSubmit} className="space-y-4">
                   <div>
                     <h3 className="text-xl font-bold text-brand-navy">
                       Book a Tailored Product Demo or Project Quote
                     </h3>
                     <p className="text-sm text-slate-600 mt-1">
-                      Choose Website Apps, Mobile Apps, or BusinessOS Unified SaaS—our team will
-                      prepare a live walkthrough.
+                      Choose Website Apps, Mobile Apps, or BusinessOS Unified SaaS—our team receives your request live.
                     </p>
                   </div>
+
+                  {submitError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{submitError}</span>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
@@ -241,6 +329,23 @@ export function ContactAndLocationSection() {
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-brand-navy mb-1.5">
+                        Email Address <span className="text-slate-400 font-normal">(Optional)</span>
+                      </label>
+                      <input
+                        type="email"
+                        value={formState.email}
+                        onChange={(e) =>
+                          setFormState((s) => ({ ...s, email: e.target.value }))
+                        }
+                        placeholder="you@company.com"
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-4 py-3 text-sm text-brand-navy placeholder:text-slate-400 focus:outline-none focus:border-[#2255EE] focus:bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-brand-navy mb-1.5">
                         What Would You Like to Build?
                       </label>
                       <select
@@ -257,28 +362,27 @@ export function ContactAndLocationSection() {
                         ))}
                       </select>
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-brand-navy mb-1.5">
-                      Industry Vertical
-                    </label>
-                    <select
-                      value={formState.industry}
-                      onChange={(e) =>
-                        setFormState((s) => ({ ...s, industry: e.target.value }))
-                      }
-                      className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-4 py-3 text-sm text-brand-navy focus:outline-none focus:border-[#2255EE] focus:bg-white"
-                    >
-                      {INDUSTRY_VERTICALS.map((v) => (
-                        <option key={v.id} value={v.name}>
-                          {v.name}
+                    <div>
+                      <label className="block text-xs font-semibold text-brand-navy mb-1.5">
+                        Industry Vertical
+                      </label>
+                      <select
+                        value={formState.industry}
+                        onChange={(e) =>
+                          setFormState((s) => ({ ...s, industry: e.target.value }))
+                        }
+                        className="w-full rounded-xl border border-slate-300 bg-slate-50/70 px-4 py-3 text-sm text-brand-navy focus:outline-none focus:border-[#2255EE] focus:bg-white"
+                      >
+                        {INDUSTRY_VERTICALS.map((v) => (
+                          <option key={v.id} value={v.name}>
+                            {v.name}
+                          </option>
+                        ))}
+                        <option value="Custom Enterprise White-Label">
+                          Custom Enterprise / Multi-Industry White-Label
                         </option>
-                      ))}
-                      <option value="Custom Enterprise White-Label">
-                        Custom Enterprise / Multi-Industry White-Label
-                      </option>
-                    </select>
+                      </select>
+                    </div>
                   </div>
 
                   <div>
@@ -298,10 +402,20 @@ export function ContactAndLocationSection() {
 
                   <button
                     type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 hover:brightness-110 transition"
+                    disabled={submitting}
+                    className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-3.5 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 hover:brightness-110 disabled:opacity-60 transition"
                   >
-                    <Send className="w-4 h-4" />
-                    <span>Request Live Demo &amp; Proposal</span>
+                    {submitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Submitting Real-Time Inquiry...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        <span>Request Live Demo &amp; Proposal</span>
+                      </>
+                    )}
                   </button>
                 </form>
               )}

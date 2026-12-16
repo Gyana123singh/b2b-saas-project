@@ -66,6 +66,7 @@ const SUPER_ADMIN_NAV: INavGroup[] = [
     group: 'PLATFORM OVERVIEW',
     items: [
       { label: 'Control Center Dashboard', href: '/super-admin/dashboard', icon: LayoutDashboard },
+      { label: 'Website Leads & CRM', href: '/super-admin/leads', icon: Sparkles, badge: 'LIVE', badgeColor: 'bg-emerald-500/20 text-emerald-400' },
       { label: 'Platform Analytics', href: '/super-admin/analytics', icon: BarChart3 },
       { label: 'System Health & Infra', href: '/super-admin/monitoring', icon: Activity, badge: 'HEALTHY', badgeColor: 'bg-emerald-500/20 text-emerald-400' },
     ],

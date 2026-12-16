@@ -45,7 +45,9 @@ jobs:
           pnpm --filter @businessos/backend build
 
       - name: Run @businessos/backend unit tests
-        run: pnpm --filter @businessos/backend exec tsx --test src/modules/jobs/__tests__/jobs-contracts.test.ts
+        run: |
+          pnpm --filter @businessos/backend exec tsx --test src/modules/jobs/__tests__/jobs-contracts.test.ts
+          pnpm --filter @businessos/backend exec tsx --test src/modules/leads/__tests__/leads-contracts.test.ts
 
       - name: Type-check and build @businessos/frontend
         env:

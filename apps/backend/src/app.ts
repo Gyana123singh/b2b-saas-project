@@ -29,9 +29,23 @@ import {
   jobsNotificationsRoutes,
   jobsReportsRoutes,
 } from './modules/jobs/admin-jobs.routes';
+import { publicLeadsRoutes, superAdminLeadsRoutes } from './modules/leads/leads.routes';
 
 export function createApp(): Application {
   const app = express();
+
+  // Public cross-origin lead capture & embeddable widget script (for barinatech.online + external sites)
+  app.use(
+    `${env.API_PREFIX}/leads/public`,
+    helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }),
+    cors({
+      origin: '*',
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'X-Barina-Widget-Key'],
+    }),
+    express.json({ limit: '1mb' }),
+    publicLeadsRoutes
+  );
 
   // Security Middleware
   app.use(helmet());
@@ -89,6 +103,7 @@ export function createApp(): Application {
   app.use(`${env.API_PREFIX}/auth`, authRoutes);
   app.use(`${env.API_PREFIX}/tenants`, tenantRoutes);
   app.use(`${env.API_PREFIX}/super-admin`, adminJobsRoutes);
+  app.use(`${env.API_PREFIX}/super-admin/leads`, superAdminLeadsRoutes);
   app.use(`${env.API_PREFIX}/super-admin`, superAdminRoutes);
   app.use(`${env.API_PREFIX}/teacher`, teacherRoutes);
   app.use(`${env.API_PREFIX}/report-cards`, reportCardRoutes);
