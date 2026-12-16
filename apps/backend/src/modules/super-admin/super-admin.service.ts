@@ -652,7 +652,7 @@ export class SuperAdminService {
       tagline: input.tagline || blueprint?.tagline || `${input.name} Operations & Portal`,
       customDomain: cleanDomain,
       domainVerified: false,
-      cnameTarget: 'cname.businessos.io',
+      cnameTarget: 'app.barinatech.online',
       verificationToken: `bos-verify=${cleanSlug}`,
       sslStatus: 'pending',
       logoUrl: input.logoUrl || '',

@@ -64,7 +64,7 @@ function buildDefaultBranding(tenant: {
     tagline: `${ind.workspaceLabel} Portal`,
     customDomain: tenant.customDomain || '',
     domainVerified: false,
-    cnameTarget: 'cname.businessos.io',
+    cnameTarget: 'app.barinatech.online',
     verificationToken: `bos-verify=${tenant.slug}`,
     logoUrl: tenant.logoUrl || '',
     primaryColor: ind.accent,
@@ -650,7 +650,7 @@ export class TenantService {
     const domainChanged = normalizedDomain !== prevDomain;
     const verificationToken =
       current.branding?.verificationToken || `bos-verify=${current.slug}`;
-    const cnameTarget = current.branding?.cnameTarget || 'cname.businessos.io';
+    const cnameTarget = current.branding?.cnameTarget || 'app.barinatech.online';
 
     const mergedBranding: IWhiteLabelBranding = {
       ...buildDefaultBranding(current),
@@ -727,10 +727,13 @@ export class TenantService {
     }
 
     const defaults = buildDefaultBranding(current);
-    const cnameTarget = current.branding?.cnameTarget || defaults.cnameTarget;
+    const cnameTarget =
+      !current.branding?.cnameTarget || current.branding.cnameTarget === 'cname.businessos.io'
+        ? 'app.barinatech.online'
+        : current.branding.cnameTarget;
     const verificationToken = current.branding?.verificationToken || defaults.verificationToken;
 
-    let verifiedVia: 'cname' | 'txt' | 'local-dev-bypass' = 'cname';
+    let verifiedVia: 'a-record' | 'cname' | 'txt' | 'local-dev-bypass' = 'a-record';
     const isLocalTestDomain =
       normalized.endsWith('.local') ||
       normalized.endsWith('.test') ||
@@ -739,20 +742,59 @@ export class TenantService {
     if (env.NODE_ENV !== 'production' && isLocalTestDomain) {
       verifiedVia = 'local-dev-bypass';
     } else {
+      let aRecordMatched = false;
       let cnameMatched = false;
       let txtMatched = false;
 
-      try {
-        const cnameRecords = await dns.resolveCname(normalized);
-        cnameMatched = cnameRecords.some(
-          (rec) => rec.trim().toLowerCase().replace(/\.$/, '') === cnameTarget.toLowerCase()
-        );
-      } catch {
-        // CNAME not found yet
+      // Collect authoritative platform IPv4 targets dynamically + known VPS IP
+      const platformIps = new Set<string>(['82.29.167.230']);
+      for (const refHost of ['app.barinatech.online', 'api.barinatech.online']) {
+        try {
+          const refIps = await dns.resolve4(refHost);
+          refIps.forEach((ip) => platformIps.add(ip));
+        } catch {
+          // Ignore DNS lookup failure for reference host
+        }
       }
 
-      if (!cnameMatched) {
-        for (const txtHost of [`_businessos-verify.${normalized}`, normalized]) {
+      try {
+        const aRecords = await dns.resolve4(normalized);
+        if (aRecords.some((ip) => platformIps.has(ip))) {
+          aRecordMatched = true;
+          verifiedVia = 'a-record';
+        }
+      } catch {
+        // A record not found yet
+      }
+
+      if (!aRecordMatched) {
+        const acceptedCnames = new Set([
+          cnameTarget.toLowerCase(),
+          'app.barinatech.online',
+          'barinatech.online',
+          'cname.businessos.io',
+        ]);
+        try {
+          const cnameRecords = await dns.resolveCname(normalized);
+          if (
+            cnameRecords.some((rec) =>
+              acceptedCnames.has(rec.trim().toLowerCase().replace(/\.$/, ''))
+            )
+          ) {
+            cnameMatched = true;
+            verifiedVia = 'cname';
+          }
+        } catch {
+          // CNAME not found yet
+        }
+      }
+
+      if (!aRecordMatched && !cnameMatched) {
+        for (const txtHost of [
+          `_barina-verify.${normalized}`,
+          `_businessos-verify.${normalized}`,
+          normalized,
+        ]) {
           try {
             const txtRecords = await dns.resolveTxt(txtHost);
             if (txtRecords.some((chunks) => chunks.join('').includes(verificationToken))) {
@@ -766,12 +808,14 @@ export class TenantService {
         }
       }
 
-      if (!cnameMatched && !txtMatched) {
+      if (!aRecordMatched && !cnameMatched && !txtMatched) {
+        const primaryIp = Array.from(platformIps)[0] || '82.29.167.230';
         throw new ValidationError(
-          `DNS verification failed for '${normalized}'. Point a CNAME record to '${cnameTarget}' or add a TXT record at '_businessos-verify.${normalized}' containing '${verificationToken}'.`,
+          `DNS verification failed for '${normalized}'. Point an A record to '${primaryIp}', a CNAME record to 'app.barinatech.online', or add a TXT record at '_businessos-verify.${normalized}' containing '${verificationToken}'.`,
           {
             customDomain: normalized,
-            expectedCname: cnameTarget,
+            expectedIp: primaryIp,
+            expectedCname: 'app.barinatech.online',
             expectedTxtHost: `_businessos-verify.${normalized}`,
             expectedTxtValue: verificationToken,
           }

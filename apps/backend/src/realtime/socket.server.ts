@@ -3,6 +3,7 @@ import { Server as SocketIOServer, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { TenantMembershipModel } from '../database/models/tenant-membership.model';
+import { TenantModel } from '../database/models/tenant.model';
 import { AuthenticatedUserPayload } from '../common/guards/auth.guard';
 
 export class SocketServer {
@@ -29,7 +30,7 @@ export class SocketServer {
 
     this.io = new SocketIOServer(httpServer, {
       cors: {
-        origin: (requestOrigin, callback) => {
+        origin: async (requestOrigin, callback) => {
           if (!requestOrigin) return callback(null, true);
           if (allowedOrigins.includes(requestOrigin)) return callback(null, true);
           try {
@@ -37,6 +38,11 @@ export class SocketServer {
             if (env.NODE_ENV !== 'production' && (host === 'localhost' || host === '127.0.0.1')) {
               return callback(null, true);
             }
+            const verifiedTenant = await TenantModel.exists({
+              customDomain: host,
+              'branding.domainVerified': true,
+            });
+            if (verifiedTenant) return callback(null, true);
           } catch {
             // reject invalid origin
           }

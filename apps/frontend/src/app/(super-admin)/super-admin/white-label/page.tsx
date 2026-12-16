@@ -469,6 +469,17 @@ function SuperAdminWhiteLabelInner() {
               <span>Preview Branded Login</span>
             </Link>
           )}
+          {brandForm.customDomain && brandForm.domainVerified && (
+            <a
+              href={`https://${brandForm.customDomain}/login`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 transition"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Open Live Domain</span>
+            </a>
+          )}
           <Link
             href="/super-admin/subscriptions"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition"
@@ -614,9 +625,17 @@ function SuperAdminWhiteLabelInner() {
               <div className="rounded-2xl border border-slate-800 bg-slate-950/70 divide-y divide-slate-800">
                 {[
                   {
+                    type: 'A',
+                    host: brandForm.customDomain || 'portal.client.com',
+                    val: '82.29.167.230',
+                  },
+                  {
                     type: 'CNAME',
                     host: brandForm.customDomain || 'portal.client.com',
-                    val: brandForm.cnameTarget || 'cname.businessos.io',
+                    val:
+                      !brandForm.cnameTarget || brandForm.cnameTarget === 'cname.businessos.io'
+                        ? 'app.barinatech.online'
+                        : brandForm.cnameTarget,
                   },
                   {
                     type: 'TXT',
