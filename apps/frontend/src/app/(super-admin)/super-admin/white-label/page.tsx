@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -16,6 +16,7 @@ import {
   MapPin,
   Palette,
   Plus,
+  RefreshCw,
   Search,
   ShieldCheck,
   Tag,
@@ -26,10 +27,13 @@ import {
   DEFAULT_SUBSCRIPTION_PLANS,
   ICustomBrandField,
   IOrganizationProfile,
+  ITenant,
   IWhiteLabelBranding,
   resolveTenantEntitlements,
   SubscriptionStatus,
 } from '@businessos/shared';
+import { apiClient } from '@/lib/api-client';
+import { connectSuperAdminSocket, isLiveSuperAdminToken } from '@/lib/super-admin-socket';
 import { useAuthStore } from '@/store/auth-store';
 import { useSubscriptionStore } from '@/store/subscription-store';
 import {
@@ -55,6 +59,7 @@ function SuperAdminWhiteLabelInner() {
 
   const {
     availableTenants,
+    tokens,
     hydrateBranding,
     updateTenantWhiteLabelById,
     verifyTenantCustomDomainById,
@@ -67,19 +72,103 @@ function SuperAdminWhiteLabelInner() {
     assignTenantSubscription,
   } = useSubscriptionStore();
 
+  const [remoteTenants, setRemoteTenants] = useState<ITenant[]>([]);
+  const [remoteLoaded, setRemoteLoaded] = useState(false);
+  const [loadingTenants, setLoadingTenants] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [tenantSearch, setTenantSearch] = useState('');
   const [selectedTenantId, setSelectedTenantId] = useState<string>('');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const isLiveSession = isLiveSuperAdminToken(tokens?.accessToken);
+
+  const fetchRemoteTenants = useCallback(async () => {
+    if (!isLiveSuperAdminToken(tokens?.accessToken)) {
+      return;
+    }
+    setLoadingTenants(true);
+    try {
+      const res = await apiClient.get('/super-admin/tenants?limit=100');
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        const mapped: ITenant[] = res.data.data.map((t: any) => ({
+          id: t.id || t._id,
+          name: t.name,
+          slug: t.slug,
+          industry: t.industry,
+          industryBlueprintCode: t.industryBlueprintCode,
+          ownerId: t.ownerId?._id || t.ownerId || '',
+          status: t.status,
+          logoUrl: t.logoUrl || t.branding?.logoUrl,
+          customDomain: t.customDomain || t.branding?.customDomain,
+          website: t.website,
+          taxIdentifier: t.taxIdentifier || t.organizationProfile?.registrationCode,
+          currency: t.currency || 'USD',
+          timezone: t.timezone || 'UTC',
+          enabledModules: t.enabledModules || [],
+          branding: t.branding,
+          organizationProfile: t.organizationProfile,
+          subscription: t.subscription,
+          entitlements: t.entitlements,
+          settings: t.settings || {},
+          createdAt: t.createdAt || new Date().toISOString(),
+          updatedAt: t.updatedAt || new Date().toISOString(),
+        }));
+        setRemoteTenants(mapped);
+        setRemoteLoaded(true);
+      }
+    } catch {
+      // Keep demo/cached tenants cleanly if API unavailable
+    } finally {
+      setLoadingTenants(false);
+    }
+  }, [tokens?.accessToken]);
+
   useEffect(() => {
     hydratePlans();
     hydrateBranding();
     fetchPlansFromApi();
-  }, [hydratePlans, hydrateBranding, fetchPlansFromApi]);
+    fetchRemoteTenants();
 
-  const tenants = useMemo(() => availableTenants.map((p) => p.tenant), [availableTenants]);
+    const onLocalCreated = () => fetchRemoteTenants();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('barina:tenant-created', onLocalCreated);
+    }
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('barina:tenant-created', onLocalCreated);
+      }
+    };
+  }, [hydratePlans, hydrateBranding, fetchPlansFromApi, fetchRemoteTenants]);
+
+  useEffect(() => {
+    const socket = connectSuperAdminSocket(tokens?.accessToken);
+    if (!socket) return;
+    socket.on('connect', () => setSocketConnected(true));
+    socket.on('disconnect', () => setSocketConnected(false));
+
+    const refreshAll = () => {
+      fetchRemoteTenants();
+      fetchPlansFromApi();
+    };
+    socket.on('platform:tenant.created', refreshAll);
+    socket.on('platform:tenant.updated', refreshAll);
+    socket.on('platform:stats.changed', refreshAll);
+
+    return () => {
+      socket.disconnect();
+    };
+  }, [tokens?.accessToken, fetchRemoteTenants, fetchPlansFromApi]);
+
+  const tenants = useMemo(() => {
+    if (isLiveSession && remoteLoaded) {
+      return remoteTenants;
+    }
+    return availableTenants.map((p) => p.tenant);
+  }, [isLiveSession, remoteLoaded, remoteTenants, availableTenants]);
 
   useEffect(() => {
     if (qTenantId && tenants.some((t) => t.id === qTenantId)) {
@@ -200,39 +289,52 @@ function SuperAdminWhiteLabelInner() {
     e.preventDefault();
     if (!selectedTenant) return;
     setErrorNotice(null);
+    setSaving(true);
+    try {
+      const normalizedWebsite = metaForm.website.trim();
+      const safeWebsite =
+        normalizedWebsite && !/^https?:\/\//i.test(normalizedWebsite)
+          ? `https://${normalizedWebsite}`
+          : normalizedWebsite;
 
-    await assignTenantSubscription(selectedTenant.id, {
-      planId,
-      status: SubscriptionStatus.ACTIVE,
-      overrides: {
-        featureFlags: {
-          customDomainEnabled: allowCustomDomainOverride,
-          hidePlatformBadgeAllowed: allowHideBadgeOverride,
+      await assignTenantSubscription(selectedTenant.id, {
+        planId,
+        status: SubscriptionStatus.ACTIVE,
+        overrides: {
+          featureFlags: {
+            customDomainEnabled: allowCustomDomainOverride,
+            hidePlatformBadgeAllowed: allowHideBadgeOverride,
+          },
         },
-      },
-    });
+      });
 
-    await updateTenantWhiteLabelById(selectedTenant.id, {
-      name: metaForm.name,
-      website: metaForm.website,
-      taxIdentifier: orgForm.registrationCode,
-      currency: metaForm.currency,
-      timezone: metaForm.timezone,
-      organizationProfile: {
-        ...orgForm,
-        customVisibleFields: customFields,
-      },
-      branding: {
-        ...brandForm,
-        hidePlatformBadge: allowHideBadgeOverride ? Boolean(brandForm.hidePlatformBadge) : false,
-        customVisibleFields: customFields,
-      },
-    });
+      await updateTenantWhiteLabelById(selectedTenant.id, {
+        name: metaForm.name,
+        website: safeWebsite,
+        taxIdentifier: orgForm.registrationCode,
+        currency: metaForm.currency,
+        timezone: metaForm.timezone,
+        organizationProfile: {
+          ...orgForm,
+          customVisibleFields: customFields,
+        },
+        branding: {
+          ...brandForm,
+          hidePlatformBadge: allowHideBadgeOverride ? Boolean(brandForm.hidePlatformBadge) : false,
+          customVisibleFields: customFields,
+        },
+      });
 
-    setSavedNotice(
-      `Published domain, full organization details, custom visible fields & plan gates for ${metaForm.name}.`
-    );
-    setTimeout(() => setSavedNotice(null), 3500);
+      await fetchRemoteTenants();
+      setSavedNotice(
+        `Published domain, full organization details, custom visible fields & plan gates for ${metaForm.name}.`
+      );
+      setTimeout(() => setSavedNotice(null), 4000);
+    } catch (err: any) {
+      setErrorNotice(err?.message || 'Unable to save white-label configuration.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleVerifyDomain = async () => {
@@ -243,19 +345,25 @@ function SuperAdminWhiteLabelInner() {
       setErrorNotice('Enter a valid custom domain hostname (e.g. campus.nalandacollege.edu).');
       return;
     }
-    const res = await verifyTenantCustomDomainById(selectedTenant.id, clean);
-    if (!res.verified) {
-      setErrorNotice(res.error || 'DNS verification failed.');
-      return;
+    setVerifying(true);
+    try {
+      const res = await verifyTenantCustomDomainById(selectedTenant.id, clean);
+      if (!res.verified) {
+        setErrorNotice(res.error || 'DNS verification failed.');
+        return;
+      }
+      setBrandForm((prev) => ({
+        ...prev,
+        customDomain: clean,
+        domainVerified: true,
+        sslStatus: 'active',
+      }));
+      await fetchRemoteTenants();
+      setSavedNotice(`Verified domain '${clean}' for ${selectedTenant.name} (${res.verifiedVia}).`);
+      setTimeout(() => setSavedNotice(null), 4000);
+    } finally {
+      setVerifying(false);
     }
-    setBrandForm((prev) => ({
-      ...prev,
-      customDomain: clean,
-      domainVerified: true,
-      sslStatus: 'active',
-    }));
-    setSavedNotice(`Verified domain '${clean}' for ${selectedTenant.name} (${res.verifiedVia}).`);
-    setTimeout(() => setSavedNotice(null), 3500);
   };
 
   const handleImageUpload = (
@@ -328,6 +436,30 @@ function SuperAdminWhiteLabelInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-[11px] font-mono border ${
+              socketConnected
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : isLiveSession
+                ? 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30'
+                : 'bg-slate-800 text-slate-300 border-slate-700'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                socketConnected ? 'bg-emerald-400 animate-pulse' : 'bg-indigo-400'
+              }`}
+            />
+            {socketConnected ? 'LIVE SOCKET STREAM' : isLiveSession ? 'API SYNCED' : 'DEMO PREVIEW'}
+          </span>
+          <button
+            type="button"
+            onClick={fetchRemoteTenants}
+            title="Refresh tenants from API"
+            className="p-2 rounded-xl border border-slate-700 bg-slate-950 hover:bg-slate-800 text-slate-200 transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingTenants ? 'animate-spin' : ''}`} />
+          </button>
           {brandForm.customDomain && (
             <Link
               href={`/login?domain=${encodeURIComponent(brandForm.customDomain)}`}
@@ -471,10 +603,11 @@ function SuperAdminWhiteLabelInner() {
                 />
                 <button
                   type="button"
+                  disabled={verifying}
                   onClick={handleVerifyDomain}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shrink-0 transition"
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold shrink-0 transition"
                 >
-                  Verify DNS Now
+                  {verifying ? 'Verifying DNS...' : 'Verify DNS Now'}
                 </button>
               </div>
 
@@ -996,13 +1129,34 @@ function SuperAdminWhiteLabelInner() {
             <div className="flex items-center justify-end gap-3">
               <button
                 type="submit"
-                className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold shadow-lg transition inline-flex items-center gap-2"
+                disabled={saving}
+                className="px-6 py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-bold shadow-lg transition inline-flex items-center gap-2"
               >
                 <CheckCircle2 className="w-4 h-4" />
-                <span>Save & Publish All White-Label Settings for {selectedTenant.name}</span>
+                <span>
+                  {saving
+                    ? `Publishing Settings for ${selectedTenant.name}...`
+                    : `Save & Publish All White-Label Settings for ${selectedTenant.name}`}
+                </span>
               </button>
             </div>
           </form>
+        )}
+
+        {!selectedTenant && (
+          <div className="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-3xl p-10 text-center space-y-3 flex flex-col items-center justify-center">
+            <Globe className="w-8 h-8 text-indigo-400" />
+            <div className="text-sm font-bold text-white">No Companies Provisioned Yet</div>
+            <p className="text-xs text-slate-400 max-w-md">
+              Create your first company using <strong>+ Create Company</strong> in the top bar or Companies Directory to configure white-label domains, logos, and branding.
+            </p>
+            <Link
+              href="/super-admin/tenants?create=1"
+              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold"
+            >
+              + Create Company
+            </Link>
+          </div>
         )}
       </div>
     </div>

@@ -89,6 +89,10 @@ const RESERVED_PLATFORM_DOMAINS = new Set([
   'www.businessos.io',
   'app.businessos.io',
   'cname.businessos.io',
+  'barinatech.online',
+  'www.barinatech.online',
+  'app.barinatech.online',
+  'api.barinatech.online',
 ]);
 
 export class TenantService {
@@ -585,7 +589,7 @@ export class TenantService {
 
   public static async updateBranding(
     tenantId: string,
-    input: z.infer<typeof WhiteLabelBrandingSchema>
+    input: Partial<z.infer<typeof WhiteLabelBrandingSchema>>
   ) {
     const current = await TenantModel.findById(tenantId);
     if (!current) throw new NotFoundError('Tenant workspace not found');

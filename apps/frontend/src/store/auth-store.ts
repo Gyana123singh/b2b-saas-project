@@ -1011,11 +1011,13 @@ export const useAuthStore = create<AuthState>()(
   },
 
   updateTenantWhiteLabelById: async (tenantId, payload) => {
+    const isLive = isLiveApiToken(get().tokens?.accessToken);
     const pair = get().availableTenants.find((p) => p.tenant.id === tenantId);
     const current = pair?.tenant;
-    if (!current) {
-      if (isLiveApiToken(get().tokens?.accessToken)) {
-        await apiClient.patch(`/super-admin/tenants/${tenantId}/white-label`, {
+
+    if (isLive) {
+      try {
+        const res = await apiClient.patch(`/super-admin/tenants/${tenantId}/white-label`, {
           profile: {
             ...(payload.name ? { name: payload.name } : {}),
             ...(payload.website !== undefined ? { website: payload.website } : {}),
@@ -1026,7 +1028,40 @@ export const useAuthStore = create<AuthState>()(
           },
           ...(payload.branding ? { branding: payload.branding } : {}),
         });
+        const ctx = res.data?.data;
+        if (ctx && current) {
+          const syncedTenant: ITenant = {
+            ...current,
+            name: ctx.name || payload.name || current.name,
+            website: payload.website ?? current.website,
+            taxIdentifier: payload.taxIdentifier ?? current.taxIdentifier,
+            currency: ctx.currency || payload.currency || current.currency,
+            timezone: ctx.timezone || payload.timezone || current.timezone,
+            customDomain: ctx.customDomain ?? current.customDomain,
+            branding: ctx.branding || current.branding,
+            organizationProfile: ctx.organizationProfile || current.organizationProfile,
+            entitlements: ctx.entitlements || current.entitlements,
+            updatedAt: new Date().toISOString(),
+          };
+          set((state) => ({
+            activeTenant: state.activeTenant?.id === tenantId ? syncedTenant : state.activeTenant,
+            availableTenants: state.availableTenants.map((p) =>
+              p.tenant.id === tenantId ? { ...p, tenant: syncedTenant } : p
+            ),
+          }));
+        }
+        return;
+      } catch (err: any) {
+        const msg =
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Unable to save white-label settings on server.';
+        throw new Error(msg);
       }
+    }
+
+    if (!current) {
       return;
     }
 
@@ -1111,24 +1146,6 @@ export const useAuthStore = create<AuthState>()(
         p.tenant.id === tenantId ? { ...p, tenant: nextTenant } : p
       ),
     }));
-
-    if (isLiveApiToken(get().tokens?.accessToken)) {
-      try {
-        await apiClient.patch(`/super-admin/tenants/${tenantId}/white-label`, {
-          profile: {
-            name: nextTenant.name,
-            website: nextTenant.website,
-            taxIdentifier: nextTenant.taxIdentifier,
-            currency: nextTenant.currency,
-            timezone: nextTenant.timezone,
-            organizationProfile: baseOrg,
-          },
-          branding: nextBranding,
-        });
-      } catch {
-        // Persist optimistically in demo/hybrid mode
-      }
-    }
   },
 
   verifyTenantCustomDomainById: async (tenantId, customDomain) => {
@@ -1139,14 +1156,29 @@ export const useAuthStore = create<AuthState>()(
           customDomain: clean,
         });
         if (res.data?.success) {
-          await get().updateTenantWhiteLabelById(tenantId, {
-            branding: {
-              customDomain: clean,
-              domainVerified: true,
-              sslStatus: 'active',
-              verifiedAt: res.data.data?.checkedAt || new Date().toISOString(),
-            },
-          });
+          const checkedAt = res.data.data?.checkedAt || new Date().toISOString();
+          set((state) => ({
+            availableTenants: state.availableTenants.map((p) =>
+              p.tenant.id === tenantId
+                ? {
+                    ...p,
+                    tenant: {
+                      ...p.tenant,
+                      customDomain: clean,
+                      branding: p.tenant.branding
+                        ? {
+                            ...p.tenant.branding,
+                            customDomain: clean,
+                            domainVerified: true,
+                            sslStatus: 'active',
+                            verifiedAt: checkedAt,
+                          }
+                        : p.tenant.branding,
+                    },
+                  }
+                : p
+            ),
+          }));
           return { verified: true, verifiedVia: res.data.data?.verifiedVia };
         }
       } catch (err: any) {

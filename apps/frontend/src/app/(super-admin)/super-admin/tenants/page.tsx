@@ -572,22 +572,27 @@ function SuperAdminTenantsInner() {
 
   const handleSaveTenantSubscription = async () => {
     if (!selectedTenant) return;
-    await assignTenantSubscription(selectedTenant.id, {
-      planId: drawerPlanId,
-      billingCycle: drawerCycle,
-      status: SubscriptionStatus.ACTIVE,
-      overrides: {
-        featureFlags: {
-          customDomainEnabled: drawerAllowCustomDomain,
-          hidePlatformBadgeAllowed: drawerAllowHideBadge,
-          loginCustomizationEnabled: drawerAllowLoginCustomization,
+    try {
+      await assignTenantSubscription(selectedTenant.id, {
+        planId: drawerPlanId,
+        billingCycle: drawerCycle,
+        status: SubscriptionStatus.ACTIVE,
+        overrides: {
+          featureFlags: {
+            customDomainEnabled: drawerAllowCustomDomain,
+            hidePlatformBadgeAllowed: drawerAllowHideBadge,
+            loginCustomizationEnabled: drawerAllowLoginCustomization,
+          },
         },
-      },
-    });
-    setDrawerNotice(
-      `Assigned plan & white-label overrides to ${selectedTenant.name}. Tenant sidebar and Settings updated live.`
-    );
-    setTimeout(() => setDrawerNotice(null), 3500);
+      });
+      fetchRemoteTenants();
+      setDrawerNotice(
+        `Assigned plan & white-label overrides to ${selectedTenant.name}. Tenant sidebar and Settings updated live.`
+      );
+      setTimeout(() => setDrawerNotice(null), 3500);
+    } catch (err: any) {
+      setDrawerNotice(err?.message || 'Unable to assign subscription plan right now.');
+    }
   };
 
   const filteredTenants = tenants.filter((t) => {

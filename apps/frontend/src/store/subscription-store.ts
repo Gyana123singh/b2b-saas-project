@@ -223,8 +223,13 @@ export const useSubscriptionStore = create<SubscriptionState>((set, get) => ({
     if (hasLiveBackendSession()) {
       try {
         await apiClient.patch(`/super-admin/tenants/${tenantId}/subscription`, payload);
-      } catch {
-        // Keep demo flow seamless
+      } catch (err: any) {
+        const msg =
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Failed to assign subscription plan on server.';
+        throw new Error(msg);
       }
     }
 

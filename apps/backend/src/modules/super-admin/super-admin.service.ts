@@ -482,7 +482,7 @@ export class SuperAdminService {
     tenantId: string,
     input: {
       profile?: z.infer<typeof UpdateTenantSchema>;
-      branding?: z.infer<typeof WhiteLabelBrandingSchema>;
+      branding?: Partial<z.infer<typeof WhiteLabelBrandingSchema>>;
     }
   ) {
     if (input.profile) {
@@ -491,11 +491,34 @@ export class SuperAdminService {
     if (input.branding) {
       await TenantService.updateBranding(tenantId, input.branding);
     }
-    return TenantService.getContext(tenantId);
+    const ctx = await TenantService.getContext(tenantId);
+    await AuditLogModel.create({
+      action: 'TENANT_WHITE_LABEL_UPDATED',
+      module: 'SUPER_ADMIN_WHITE_LABEL',
+      resourceId: tenantId,
+      metadata: { name: ctx.name, customDomain: ctx.customDomain },
+    }).catch(() => undefined);
+    socketServer.emitToSuperAdmin('platform:tenant.updated', { id: tenantId, customDomain: ctx.customDomain });
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'white-label.updated' });
+    socketServer.emitToTenant(tenantId, 'tenant:branding.updated', ctx.branding);
+    return ctx;
   }
 
   public static async verifyTenantDomain(tenantId: string, customDomain: string) {
-    return TenantService.verifyCustomDomain(tenantId, customDomain);
+    const verification = await TenantService.verifyCustomDomain(tenantId, customDomain);
+    await AuditLogModel.create({
+      action: 'TENANT_DOMAIN_VERIFIED',
+      module: 'SUPER_ADMIN_WHITE_LABEL',
+      resourceId: tenantId,
+      metadata: { customDomain: verification.customDomain, verifiedVia: verification.verifiedVia },
+    }).catch(() => undefined);
+    socketServer.emitToSuperAdmin('platform:tenant.updated', {
+      id: tenantId,
+      customDomain: verification.customDomain,
+      domainVerified: true,
+    });
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'white-label.domain-verified' });
+    return verification;
   }
 
   private static formatIndustryBlueprint(doc: any): ICustomIndustryBlueprint {

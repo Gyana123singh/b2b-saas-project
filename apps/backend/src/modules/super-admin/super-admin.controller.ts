@@ -141,7 +141,7 @@ export class SuperAdminController {
     try {
       const profile = req.body?.profile ? UpdateTenantSchema.parse(req.body.profile) : undefined;
       const branding = req.body?.branding
-        ? WhiteLabelBrandingSchema.parse(req.body.branding)
+        ? WhiteLabelBrandingSchema.partial().parse(req.body.branding)
         : undefined;
       const result = await SuperAdminService.updateTenantWhiteLabel(req.params.tenantId, {
         profile,
