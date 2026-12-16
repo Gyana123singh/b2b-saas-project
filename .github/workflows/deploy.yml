@@ -60,7 +60,7 @@ jobs:
             echo "deploy_saas=false" >> "$GITHUB_OUTPUT"
           fi
 
-          if echo "$CHANGED" | grep -Eq '^(barinatech-landing/|scripts/ci/vps-deploy-landing\.sh)'; then
+          if echo "$CHANGED" | grep -Eq '^(barinatech-landing/|scripts/ci/vps-deploy-landing\.sh|\.github/workflows/deploy\.yml)'; then
             echo "deploy_landing=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy_landing=false" >> "$GITHUB_OUTPUT"
@@ -186,12 +186,13 @@ jobs:
 
       - name: Install, type-check & build landing site
         env:
+          NEXT_PUBLIC_API_URL: https://api.barinatech.online/api/v1
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
           cd barinatech-landing
-          pnpm install --frozen-lockfile
-          pnpm typecheck
-          pnpm build
+          pnpm install --ignore-workspace --frozen-lockfile
+          pnpm --ignore-workspace run typecheck
+          pnpm --ignore-workspace run build
 
       - name: Package landing bundle
         run: |
