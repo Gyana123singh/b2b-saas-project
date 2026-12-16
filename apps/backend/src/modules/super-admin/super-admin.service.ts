@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { TenantModel } from '../../database/models/tenant.model';
 import { UserModel } from '../../database/models/user.model';
@@ -69,6 +70,8 @@ export class SuperAdminService {
       newLeads,
       hotLeads,
       pendingOutboxCount,
+      publishedOutboxCount,
+      failedOutboxCount,
       recentTenantsRaw,
       recentAuditRaw,
       allTenantsDates,
@@ -90,6 +93,8 @@ export class SuperAdminService {
       PlatformLeadModel.countDocuments({ isDeleted: false, status: 'NEW' }),
       PlatformLeadModel.countDocuments({ isDeleted: false, priority: 'HOT' }),
       OutboxEventModel.countDocuments({ status: 'PENDING' }),
+      OutboxEventModel.countDocuments({ status: 'PUBLISHED' }),
+      OutboxEventModel.countDocuments({ status: 'FAILED' }),
       TenantModel.find()
         .sort({ createdAt: -1 })
         .limit(6)
@@ -213,8 +218,14 @@ export class SuperAdminService {
         rabbitmq: rmqStatus,
         mongoLatencyMs,
         pendingOutboxCount,
+        publishedOutboxCount,
+        failedOutboxCount,
         socketConnections: socketServer.getConnectedCount(),
         memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
+        osTotalMemMb: Math.round(os.totalmem() / (1024 * 1024)),
+        osFreeMemMb: Math.round(os.freemem() / (1024 * 1024)),
+        osCpuCount: os.cpus().length,
+        osLoadAvg: Number(os.loadavg()[0].toFixed(2)),
         uptime: process.uptime(),
         timestamp: new Date().toISOString(),
       },
