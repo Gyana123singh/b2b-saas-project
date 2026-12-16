@@ -160,8 +160,8 @@ jobs:
 
   deploy-landing:
     name: Build & Deploy Marketing Site (barinatech.online)
-    needs: detect-changes
-    if: needs.detect-changes.outputs.deploy_landing == 'true'
+    needs: [detect-changes, deploy-saas]
+    if: always() && !cancelled() && needs.detect-changes.outputs.deploy_landing == 'true' && (needs.deploy-saas.result == 'success' || needs.deploy-saas.result == 'skipped')
     runs-on: ubuntu-latest
 
     steps:
