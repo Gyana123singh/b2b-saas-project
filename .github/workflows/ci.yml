@@ -1,0 +1,111 @@
+name: CI — Build & Verify
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  saas-monorepo-ci:
+    name: Shared, Backend & Frontend Web CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @businessos/shared
+        run: pnpm build:shared
+
+      - name: Type-check and build @businessos/backend
+        run: |
+          pnpm --filter @businessos/backend exec tsc --noEmit
+          pnpm --filter @businessos/backend build
+
+      - name: Run @businessos/backend unit tests
+        run: pnpm --filter @businessos/backend exec tsx --test src/modules/jobs/__tests__/jobs-contracts.test.ts
+
+      - name: Type-check and build @businessos/frontend
+        env:
+          NEXT_PUBLIC_API_URL: https://api.barinatech.online/api/v1
+          NEXT_PUBLIC_PLATFORM_DOMAIN: barinatech.online
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          pnpm --filter @businessos/frontend exec tsc --noEmit
+          pnpm --filter @businessos/frontend build
+
+  landing-ci:
+    name: BarinaTech Landing CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: barinatech-landing
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: barinatech-landing/pnpm-lock.yaml
+
+      - name: Install, type-check & build landing site
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+
+  mobile-ci:
+    name: BusinessOS Mobile TypeScript CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: businessos-mobile
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: businessos-mobile/package-lock.yaml
+
+      - name: Install mobile dependencies & type-check
+        run: |
+          npm ci --legacy-peer-deps || npm install --legacy-peer-deps
+          npx tsc --noEmit

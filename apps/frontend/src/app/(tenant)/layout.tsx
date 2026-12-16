@@ -747,6 +747,13 @@ export default function MasterTenantLayout({ children }: { children: React.React
                     <span>External Portal</span>
                     <ExternalLink className="w-3 h-3" />
                   </Link>
+                  <Link
+                    href="/jobs"
+                    className="text-[11px] text-indigo-600 hover:underline font-semibold flex items-center gap-1"
+                  >
+                    <Briefcase className="w-3 h-3" />
+                    <span>Barina Jobs</span>
+                  </Link>
                   {isSuperAdmin && (
                     <Link
                       href="/super-admin/dashboard"

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuthStore } from '@/store/auth-store';
 import { useStaffDirectoryStore } from '@/store/staff-directory-store';
@@ -155,8 +156,29 @@ function LoginInner() {
     try {
       const isSeededSuperAdmin = normalizedEmail === seededAdminEmail.toLowerCase();
 
-      // 1. Direct Super Admin verification against .env (avoids unnecessary backend 503 when port 5000 is offline)
+      // 1. Seeded Super Admin: authenticate via live backend API first to obtain a real JWT for backend endpoints,
+      //    falling back to .env Next.js check only if backend is unavailable.
       if (isSeededSuperAdmin) {
+        try {
+          const liveSa = await apiClient.post('/auth/login', {
+            email: normalizedEmail,
+            password,
+          });
+          if (liveSa.data?.success && liveSa.data.data?.user?.isPlatformAdmin) {
+            const session = liveSa.data.data;
+            setSession({
+              user: session.user,
+              tokens: session.tokens,
+              activeTenant: session.activeTenant,
+              activeMembership: session.activeMembership,
+              availableTenants: session.availableTenants,
+            });
+            router.push('/super-admin/dashboard');
+            return;
+          }
+        } catch {
+          // Backend unreachable or credentials mismatch -> check .env route below
+        }
         try {
           const saRes = await fetch('/api/auth/super-admin', {
             method: 'POST',
@@ -503,6 +525,34 @@ function LoginInner() {
           </button>
         </form>
       </div>
+
+      {!useCustom && (
+        <div className="mt-5 pt-4 border-t border-slate-100 space-y-2">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            Barina Jobs Marketplace (Berhampur &amp; Odisha)
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-[11px]">
+            <Link
+              href="/jobs"
+              className="py-2 px-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-center transition"
+            >
+              Browse Jobs
+            </Link>
+            <Link
+              href="/job-seeker/dashboard"
+              className="py-2 px-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-center transition"
+            >
+              Job Seeker
+            </Link>
+            <Link
+              href="/employer/dashboard"
+              className="py-2 px-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-center transition"
+            >
+              Employer
+            </Link>
+          </div>
+        </div>
+      )}
 
       {(useCustom && branding.footerText) || (loginCfg.supportLinkLabel && loginCfg.supportLinkUrl) ? (
         <div

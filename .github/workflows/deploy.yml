@@ -1,0 +1,225 @@
+name: CD — Deploy Barina Platform to VPS
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Which component to deploy
+        required: true
+        default: auto
+        type: choice
+        options:
+          - auto
+          - saas
+          - landing
+          - all
+
+concurrency:
+  group: cd-production-vps
+  cancel-in-progress: false
+
+jobs:
+  detect-changes:
+    name: Detect Deployment Targets
+    runs-on: ubuntu-latest
+    outputs:
+      deploy_saas: ${{ steps.filter.outputs.deploy_saas }}
+      deploy_landing: ${{ steps.filter.outputs.deploy_landing }}
+    steps:
+      - name: Checkout repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine changed services
+        id: filter
+        run: |
+          TARGET="${{ github.event.inputs.target || 'auto' }}"
+          if [ "$TARGET" = "all" ]; then
+            echo "deploy_saas=true" >> "$GITHUB_OUTPUT"
+            echo "deploy_landing=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$TARGET" = "saas" ]; then
+            echo "deploy_saas=true" >> "$GITHUB_OUTPUT"
+            echo "deploy_landing=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$TARGET" = "landing" ]; then
+            echo "deploy_saas=false" >> "$GITHUB_OUTPUT"
+            echo "deploy_landing=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED=$(git diff --name-only HEAD~1 HEAD || true)
+          if [ -z "$CHANGED" ] || echo "$CHANGED" | grep -Eq '^(packages/shared/|apps/backend/|apps/frontend/|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|scripts/ci/vps-deploy-saas\.sh|\.github/workflows/deploy\.yml)'; then
+            echo "deploy_saas=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy_saas=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED" | grep -Eq '^(barinatech-landing/|scripts/ci/vps-deploy-landing\.sh)'; then
+            echo "deploy_landing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy_landing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy-saas:
+    name: Build & Deploy SaaS (api + app.barinatech.online)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.deploy_saas == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Missing VPS_HOST, VPS_USER, or VPS_SSH_KEY GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install, test & build production bundle
+        env:
+          NEXT_PUBLIC_API_URL: https://api.barinatech.online/api/v1
+          NEXT_PUBLIC_PLATFORM_DOMAIN: barinatech.online
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build:shared
+          pnpm --filter @businessos/backend exec tsc --noEmit
+          pnpm --filter @businessos/backend build
+          pnpm --filter @businessos/backend exec tsx --test src/modules/jobs/__tests__/jobs-contracts.test.ts
+          pnpm --filter @businessos/frontend exec tsc --noEmit
+          pnpm --filter @businessos/frontend build
+
+      - name: Package SaaS bundle (with pre-built dist & .next)
+        run: |
+          tar --exclude=node_modules \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='apps/backend/storage' \
+              --exclude='*.tsbuildinfo' \
+              -czf /tmp/barina-saas-ci.tar.gz \
+              package.json pnpm-workspace.yaml pnpm-lock.yaml \
+              packages/shared apps/backend apps/frontend
+
+      - name: Configure SSH key
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Upload bundle and execute isolated VPS deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "$VPS_PORT" -o StrictHostKeyChecking=no \
+            /tmp/barina-saas-ci.tar.gz scripts/ci/vps-deploy-saas.sh \
+            "$VPS_USER@$VPS_HOST:/tmp/"
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o StrictHostKeyChecking=no \
+            "$VPS_USER@$VPS_HOST" "sed -i 's/\r$//' /tmp/vps-deploy-saas.sh && bash /tmp/vps-deploy-saas.sh"
+
+      - name: Smoke check public HTTPS endpoints
+        run: |
+          curl -fsS https://api.barinatech.online/api/v1/health
+          curl -fsS https://api.barinatech.online/api/v1/jobs/categories >/dev/null
+          curl -fsS https://app.barinatech.online/ >/dev/null
+          curl -fsS https://app.barinatech.online/jobs >/dev/null
+
+  deploy-landing:
+    name: Build & Deploy Marketing Site (barinatech.online)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.deploy_landing == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Validate deployment secrets
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          if [ -z "$VPS_HOST" ] || [ -z "$VPS_USER" ] || [ -z "$VPS_SSH_KEY" ]; then
+            echo "::error::Missing VPS_HOST, VPS_USER, or VPS_SSH_KEY GitHub Actions secrets."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: barinatech-landing/pnpm-lock.yaml
+
+      - name: Install, type-check & build landing site
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          cd barinatech-landing
+          pnpm install --frozen-lockfile
+          pnpm typecheck
+          pnpm build
+
+      - name: Package landing bundle
+        run: |
+          tar --exclude=node_modules \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='*.tsbuildinfo' \
+              -czf /tmp/barina-landing-ci.tar.gz \
+              -C barinatech-landing .
+
+      - name: Configure SSH key
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+      - name: Upload bundle and execute isolated landing deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "$VPS_PORT" -o StrictHostKeyChecking=no \
+            /tmp/barina-landing-ci.tar.gz scripts/ci/vps-deploy-landing.sh \
+            "$VPS_USER@$VPS_HOST:/tmp/"
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o StrictHostKeyChecking=no \
+            "$VPS_USER@$VPS_HOST" "sed -i 's/\r$//' /tmp/vps-deploy-landing.sh && bash /tmp/vps-deploy-landing.sh"
+
+      - name: Smoke check barinatech.online
+        run: curl -fsS https://barinatech.online/ >/dev/null

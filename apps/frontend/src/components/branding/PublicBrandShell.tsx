@@ -2,6 +2,7 @@
 
 import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { IPublicTenantResolution } from '@businessos/shared';
 import { useAuthStore } from '@/store/auth-store';
 import { resolveTenantBranding, getContrastTextColor } from '@/lib/white-label';
@@ -13,6 +14,7 @@ export function PublicBrandShell({
   initialResolved?: IPublicTenantResolution | null;
   children: React.ReactNode;
 }) {
+  const pathname = usePathname();
   const { activeTenant, applyResolvedPublicTenant, hydrateBranding, isAuthenticated, user } =
     useAuthStore();
 
@@ -22,6 +24,18 @@ export function PublicBrandShell({
       applyResolvedPublicTenant(initialResolved);
     }
   }, [initialResolved, applyResolvedPublicTenant, hydrateBranding]);
+
+  // Dedicated Barina Jobs routes render their own full Marketplace / Portal navigation shell
+  if (
+    pathname?.startsWith('/jobs') ||
+    pathname?.startsWith('/job-seeker') ||
+    pathname?.startsWith('/employer') ||
+    pathname?.startsWith('/career-advice') ||
+    pathname?.startsWith('/about/jobs') ||
+    pathname?.startsWith('/contact/jobs')
+  ) {
+    return <>{children}</>;
+  }
 
   const resolvedBranding = initialResolved?.branding || resolveTenantBranding(activeTenant);
   const useCustomBrand =
@@ -88,6 +102,9 @@ export function PublicBrandShell({
             )}
             {!useCustomBrand && (
               <>
+                <Link href="/jobs" className="hover:text-indigo-600 transition font-semibold text-indigo-600">Barina Jobs</Link>
+                <Link href="/job-seeker/dashboard" className="hover:text-blue-600 transition">Job Seeker</Link>
+                <Link href="/employer/dashboard" className="hover:text-blue-600 transition">Employer</Link>
                 <Link href="/industry" className="hover:text-blue-600 transition">Industries</Link>
                 {isAuthenticated && user?.isPlatformAdmin && (
                   <Link href="/super-admin/dashboard" className="hover:text-red-600 transition text-red-500 font-semibold">Super Admin</Link>
