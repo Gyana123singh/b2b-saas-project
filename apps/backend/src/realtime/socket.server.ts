@@ -132,6 +132,10 @@ export class SocketServer {
     if (!this.io) return;
     this.io.to('platform:super-admin').emit(event, data);
   }
+
+  public getConnectedCount(): number {
+    return this.io ? this.io.engine.clientsCount : 0;
+  }
 }
 
 export const socketServer = SocketServer.getInstance();

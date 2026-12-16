@@ -1172,20 +1172,23 @@ export const useAuthStore = create<AuthState>()(
   provisionTenantOrganization: async (input, blueprint) => {
     const cleanSlug = input.slug.trim().toLowerCase();
     const cleanDomain = (input.customDomain || '').trim().toLowerCase();
-    const existing = get().availableTenants;
+    const isLiveSession = isLiveApiToken(get().tokens?.accessToken);
 
-    if (existing.some((p) => p.tenant.slug.toLowerCase() === cleanSlug)) {
-      return { ok: false, error: `Slug '${cleanSlug}' is already registered.` };
-    }
-    if (
-      cleanDomain &&
-      existing.some(
-        (p) =>
-          p.tenant.customDomain?.toLowerCase() === cleanDomain ||
-          p.tenant.branding?.customDomain?.toLowerCase() === cleanDomain
-      )
-    ) {
-      return { ok: false, error: `Domain '${cleanDomain}' is already assigned to another company.` };
+    if (!isLiveSession) {
+      const existing = get().availableTenants;
+      if (existing.some((p) => p.tenant.slug.toLowerCase() === cleanSlug)) {
+        return { ok: false, error: `Slug '${cleanSlug}' is already registered.` };
+      }
+      if (
+        cleanDomain &&
+        existing.some(
+          (p) =>
+            p.tenant.customDomain?.toLowerCase() === cleanDomain ||
+            p.tenant.branding?.customDomain?.toLowerCase() === cleanDomain
+        )
+      ) {
+        return { ok: false, error: `Domain '${cleanDomain}' is already assigned to another company.` };
+      }
     }
 
     const plans = readJsonStorage<ISubscriptionPlan[]>(PLANS_STORAGE_KEY, DEFAULT_SUBSCRIPTION_PLANS);
@@ -1196,27 +1199,28 @@ export const useAuthStore = create<AuthState>()(
 
     let tenantId = `tenant-${cleanSlug}-${Date.now().toString(36)}`;
     let ownerId = `usr-owner-${Date.now().toString(36)}`;
+    let serverTenant: any = null;
 
-    if (isLiveApiToken(get().tokens?.accessToken)) {
+    if (isLiveSession) {
       try {
         const res = await apiClient.post('/super-admin/tenants', input);
         if (res.data?.success && res.data.data) {
-          tenantId = res.data.data.id || tenantId;
-          ownerId = res.data.data.owner?.id || ownerId;
+          serverTenant = res.data.data;
+          tenantId = serverTenant.id || serverTenant._id || tenantId;
+          ownerId = serverTenant.owner?.id || serverTenant.ownerId || ownerId;
+        } else {
+          return {
+            ok: false,
+            error: res.data?.error?.message || 'Unexpected response while provisioning organization.',
+          };
         }
       } catch (err: any) {
-        const status = err?.response?.status;
-        const code = err?.response?.data?.error?.code;
-        const isDbOfflineOrNetwork =
-          !err?.response || status === 503 || code === 'DB_OFFLINE';
-
-        if (!isDbOfflineOrNetwork) {
-          const msg =
-            err?.response?.data?.error?.message ||
-            err?.response?.data?.message ||
-            'Backend rejected organization provisioning.';
-          return { ok: false, error: msg };
-        }
+        const msg =
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Backend rejected organization provisioning.';
+        return { ok: false, error: msg };
       }
     }
 
@@ -1280,28 +1284,30 @@ export const useAuthStore = create<AuthState>()(
     const now = new Date().toISOString();
     const newTenant: ITenant = {
       id: tenantId,
-      name: input.name,
-      slug: cleanSlug,
-      industry: input.industry,
-      industryBlueprintCode: input.industryBlueprintCode || blueprint?.code,
+      name: serverTenant?.name || input.name,
+      slug: serverTenant?.slug || cleanSlug,
+      industry: serverTenant?.industry || input.industry,
+      industryBlueprintCode:
+        serverTenant?.industryBlueprintCode || input.industryBlueprintCode || blueprint?.code,
       ownerId,
-      status: TenantStatus.ACTIVE,
-      logoUrl: input.logoUrl,
-      customDomain: cleanDomain || branding.customDomain,
-      website: input.website,
-      taxIdentifier: input.taxIdentifier,
-      currency: input.currency || blueprint?.defaultCurrency || 'USD',
-      timezone: input.timezone || blueprint?.defaultTimezone || 'UTC',
-      enabledModules: blueprint?.modules?.length
-        ? blueprint.modules.map((m) => m.key)
-        : targetPlan.allowedModules,
-      branding,
-      organizationProfile: orgProfile,
-      subscription,
-      entitlements,
-      securityPolicy: input.securityPolicy,
+      status: serverTenant?.status || TenantStatus.ACTIVE,
+      logoUrl: serverTenant?.logoUrl || input.logoUrl,
+      customDomain: serverTenant?.customDomain || cleanDomain || branding.customDomain,
+      website: serverTenant?.website || input.website,
+      taxIdentifier: serverTenant?.taxIdentifier || input.taxIdentifier,
+      currency: serverTenant?.currency || input.currency || blueprint?.defaultCurrency || 'USD',
+      timezone: serverTenant?.timezone || input.timezone || blueprint?.defaultTimezone || 'UTC',
+      enabledModules:
+        serverTenant?.enabledModules ||
+        (blueprint?.modules?.length ? blueprint.modules.map((m) => m.key) : targetPlan.allowedModules),
+      branding: serverTenant?.branding || branding,
+      organizationProfile: serverTenant?.organizationProfile || orgProfile,
+      subscription: serverTenant?.subscription || subscription,
+      entitlements: serverTenant?.entitlements || entitlements,
+      securityPolicy: serverTenant?.securityPolicy || input.securityPolicy,
       settings: {
-        plan: targetPlan.name,
+        ...(serverTenant?.settings || {}),
+        plan: serverTenant?.subscription?.planName || targetPlan.name,
         branch: input.branchName || 'Main Headquarters',
         branchCode: (input.branchCode || 'HQ').toUpperCase(),
         industryBlueprintName: blueprint?.name,
@@ -1310,8 +1316,8 @@ export const useAuthStore = create<AuthState>()(
         ownerInitialPassword: input.ownerPassword,
         isNewlyProvisioned: true,
       },
-      createdAt: now,
-      updatedAt: now,
+      createdAt: serverTenant?.createdAt || now,
+      updatedAt: serverTenant?.updatedAt || now,
     };
 
     const newMembership: ITenantMembership = {
@@ -1319,36 +1325,41 @@ export const useAuthStore = create<AuthState>()(
       tenantId,
       userId: ownerId,
       role: UserRole.TENANT_OWNER,
-      branchIds: [],
+      branchIds: serverTenant?.mainBranch?.id ? [serverTenant.mainBranch.id] : [],
       title: input.signatoryTitle || 'Organization Owner',
       isActive: true,
       joinedAt: now,
     };
 
-    registerLocalAccountCredential({
-      email: input.ownerEmail,
-      password: input.ownerPassword,
-      firstName: input.ownerFirstName,
-      lastName: input.ownerLastName,
-      tenant: newTenant,
-      membership: newMembership,
-    });
+    if (!isLiveSession) {
+      registerLocalAccountCredential({
+        email: input.ownerEmail,
+        password: input.ownerPassword,
+        firstName: input.ownerFirstName,
+        lastName: input.ownerLastName,
+        tenant: newTenant,
+        membership: newMembership,
+      });
 
-    const customStored = readJsonStorage<{ tenant: ITenant; membership: ITenantMembership }[]>(
-      CUSTOM_TENANTS_STORAGE_KEY,
-      []
-    );
-    writeJsonStorage(CUSTOM_TENANTS_STORAGE_KEY, [
-      { tenant: newTenant, membership: newMembership },
-      ...customStored,
-    ]);
+      const customStored = readJsonStorage<{ tenant: ITenant; membership: ITenantMembership }[]>(
+        CUSTOM_TENANTS_STORAGE_KEY,
+        []
+      );
+      writeJsonStorage(CUSTOM_TENANTS_STORAGE_KEY, [
+        { tenant: newTenant, membership: newMembership },
+        ...customStored,
+      ]);
 
-    const assignMap = readJsonStorage<Record<string, ITenantSubscription>>(ASSIGNMENTS_STORAGE_KEY, {});
-    assignMap[tenantId] = subscription;
-    writeJsonStorage(ASSIGNMENTS_STORAGE_KEY, assignMap);
+      const assignMap = readJsonStorage<Record<string, ITenantSubscription>>(ASSIGNMENTS_STORAGE_KEY, {});
+      assignMap[tenantId] = subscription;
+      writeJsonStorage(ASSIGNMENTS_STORAGE_KEY, assignMap);
+    }
 
     set((state) => ({
-      availableTenants: [{ tenant: newTenant, membership: newMembership }, ...state.availableTenants],
+      availableTenants: [
+        { tenant: newTenant, membership: newMembership },
+        ...state.availableTenants.filter((p) => p.tenant.id !== newTenant.id),
+      ],
     }));
 
     return { ok: true, tenant: newTenant };

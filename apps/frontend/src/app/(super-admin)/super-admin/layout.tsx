@@ -407,7 +407,7 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
             </span>
             <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] font-mono">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>All 6 Industries Operational</span>
+              <span>All {allIndustries.length} Industries Operational</span>
             </div>
           </div>
 
@@ -477,6 +477,9 @@ export default function SuperAdminLayout({ children }: { children: React.ReactNo
           onClose={() => setShowCreateCompanyModal(false)}
           onCreated={(tenant) => {
             setShowCreateCompanyModal(false);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('barina:tenant-created', { detail: tenant }));
+            }
             router.push(`/super-admin/tenants?created=${encodeURIComponent(tenant.name)}`);
           }}
         />

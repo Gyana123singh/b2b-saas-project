@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -55,6 +55,7 @@ import { useSubscriptionStore } from '@/store/subscription-store';
 import { useIndustryBlueprintStore } from '@/store/industry-blueprint-store';
 import { CreateCompanyModal } from '@/components/super-admin/CreateCompanyModal';
 import { apiClient } from '@/lib/api-client';
+import { connectSuperAdminSocket, isLiveSuperAdminToken } from '@/lib/super-admin-socket';
 import { getLocalAccountPassword, SEEDED_INDUSTRY_ACCOUNTS } from '@/lib/unified-auth';
 
 interface TenantRecord {
@@ -298,6 +299,7 @@ function SuperAdminTenantsInner() {
   const { customIndustries: blueprints, hydrate: hydrateBlueprints } = useIndustryBlueprintStore();
 
   const [remoteTenants, setRemoteTenants] = useState<TenantRecord[]>([]);
+  const [remoteLoaded, setRemoteLoaded] = useState(false);
   const [statusOverrides, setStatusOverrides] = useState<Record<string, TenantStatus>>({});
   const [industryOverrides, setIndustryOverrides] = useState<Record<string, IndustryType>>({});
   const [search, setSearch] = useState('');
@@ -345,73 +347,104 @@ function SuperAdminTenantsInner() {
     }
   }, [queryCreate, queryCreated]);
 
+  const fetchRemoteTenants = useCallback(() => {
+    if (!isLiveSuperAdminToken(tokens?.accessToken)) {
+      return;
+    }
+    apiClient
+      .get('/super-admin/tenants?limit=100')
+      .then((res) => {
+        if (res.data?.success && Array.isArray(res.data.data)) {
+          const mapped: TenantRecord[] = res.data.data.map((t: any) => ({
+            id: t.id || t._id,
+            name: t.name,
+            slug: t.slug,
+            industry: t.industry,
+            industryBlueprintCode: t.industryBlueprintCode,
+            status: t.status,
+            plan: t.entitlements?.planName || t.subscription?.planName || 'Starter Plan',
+            planCode: t.entitlements?.planCode || t.subscription?.planCode || 'STARTER',
+            planId: t.entitlements?.planId || t.subscription?.planId || 'plan-starter',
+            mrr: typeof t.mrr === 'number' ? t.mrr : 0,
+            usersCount: t.usage?.usersCount || 1,
+            dbCluster: `cluster.businessos.internal/db_${t.slug}`,
+            storageMb: 512,
+            customDomain: t.customDomain || t.branding?.customDomain,
+            domainVerified: Boolean(t.branding?.domainVerified),
+            owner: {
+              name: t.ownerId
+                ? `${t.ownerId.firstName || ''} ${t.ownerId.lastName || ''}`.trim()
+                : 'Tenant Owner',
+              email: t.ownerId?.email || t.organizationProfile?.officialEmail || 'admin@tenant.com',
+              password:
+                t.settings?.ownerInitialPassword ||
+                t.settings?.ownerPassword ||
+                getLocalAccountPassword(
+                  t.ownerId?.email || t.organizationProfile?.officialEmail
+                ),
+            },
+            legalName: t.organizationProfile?.legalName,
+            officialEmail: t.organizationProfile?.officialEmail,
+            supportPhone: t.organizationProfile?.supportPhone,
+            website: t.website,
+            taxIdentifier: t.taxIdentifier || t.organizationProfile?.registrationCode,
+            affiliationCode: t.organizationProfile?.affiliationCode,
+            signatoryName: t.organizationProfile?.signatoryName,
+            signatoryTitle: t.organizationProfile?.signatoryTitle,
+            addressSummary: formatOrganizationAddress(t.organizationProfile?.address),
+            companySize: t.securityPolicy?.companySize,
+            currency: t.currency,
+            timezone: t.timezone,
+            branchName: t.settings?.branch,
+            customModules: t.enabledModules || [],
+            createdAt: (t.createdAt || new Date().toISOString()).slice(0, 10),
+          }));
+          setRemoteTenants(mapped);
+          setRemoteLoaded(true);
+        }
+      })
+      .catch(() => {
+        // Stay cleanly on merged workspace + catalog tenants if API offline
+      });
+  }, [tokens?.accessToken]);
+
   useEffect(() => {
     hydratePlans();
     hydrateBranding();
     hydrateBlueprints();
-    if (
-      tokens?.accessToken &&
-      tokens.accessToken !== 'demo-mock-access-token' &&
-      tokens.accessToken !== 'super-admin-env-session'
-    ) {
-      apiClient
-        .get('/super-admin/tenants?limit=50')
-        .then((res) => {
-          if (res.data?.success && Array.isArray(res.data.data)) {
-            const mapped: TenantRecord[] = res.data.data.map((t: any) => ({
-              id: t.id || t._id,
-              name: t.name,
-              slug: t.slug,
-              industry: t.industry,
-              industryBlueprintCode: t.industryBlueprintCode,
-              status: t.status,
-              plan: t.entitlements?.planName || 'Starter Plan',
-              planCode: t.entitlements?.planCode || 'STARTER',
-              planId: t.entitlements?.planId || 'plan-starter',
-              mrr: 0,
-              usersCount: t.usage?.usersCount || 1,
-              dbCluster: `cluster.businessos.internal/db_${t.slug}`,
-              storageMb: 512,
-              customDomain: t.customDomain || t.branding?.customDomain,
-              domainVerified: Boolean(t.branding?.domainVerified),
-              owner: {
-                name: t.ownerId
-                  ? `${t.ownerId.firstName || ''} ${t.ownerId.lastName || ''}`.trim()
-                  : 'Tenant Owner',
-                email: t.ownerId?.email || t.organizationProfile?.officialEmail || 'admin@tenant.com',
-                password:
-                  t.settings?.ownerInitialPassword ||
-                  t.settings?.ownerPassword ||
-                  getLocalAccountPassword(
-                    t.ownerId?.email || t.organizationProfile?.officialEmail
-                  ),
-              },
-              legalName: t.organizationProfile?.legalName,
-              officialEmail: t.organizationProfile?.officialEmail,
-              supportPhone: t.organizationProfile?.supportPhone,
-              website: t.website,
-              taxIdentifier: t.taxIdentifier || t.organizationProfile?.registrationCode,
-              affiliationCode: t.organizationProfile?.affiliationCode,
-              signatoryName: t.organizationProfile?.signatoryName,
-              signatoryTitle: t.organizationProfile?.signatoryTitle,
-              addressSummary: formatOrganizationAddress(t.organizationProfile?.address),
-              companySize: t.securityPolicy?.companySize,
-              currency: t.currency,
-              timezone: t.timezone,
-              branchName: t.settings?.branch,
-              customModules: t.enabledModules || [],
-              createdAt: (t.createdAt || new Date().toISOString()).slice(0, 10),
-            }));
-            setRemoteTenants(mapped);
-          }
-        })
-        .catch(() => {
-          // Stay cleanly on merged workspace + catalog tenants in demo mode
-        });
+    fetchRemoteTenants();
+
+    const onLocalCreated = () => fetchRemoteTenants();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('barina:tenant-created', onLocalCreated);
     }
-  }, [hydratePlans, hydrateBranding, hydrateBlueprints, tokens?.accessToken]);
+    return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('barina:tenant-created', onLocalCreated);
+      }
+    };
+  }, [hydratePlans, hydrateBranding, hydrateBlueprints, fetchRemoteTenants]);
+
+  useEffect(() => {
+    const socket = connectSuperAdminSocket(tokens?.accessToken);
+    if (!socket) return;
+    socket.on('platform:tenant.created', fetchRemoteTenants);
+    socket.on('platform:tenant.updated', fetchRemoteTenants);
+    socket.on('platform:stats.changed', fetchRemoteTenants);
+    return () => {
+      socket.disconnect();
+    };
+  }, [tokens?.accessToken, fetchRemoteTenants]);
 
   const tenants: TenantRecord[] = useMemo(() => {
+    if (isLiveSuperAdminToken(tokens?.accessToken) && remoteLoaded) {
+      return remoteTenants.map((rt) => ({
+        ...rt,
+        industry: industryOverrides[rt.id] || rt.industry,
+        status: statusOverrides[rt.id] || rt.status,
+      }));
+    }
+
     const map = new Map<string, TenantRecord>();
 
     // 1. Live workspaces from authStore (so changes on Beacon Academy / Nalanda College are 1:1 visible!)
@@ -504,7 +537,7 @@ function SuperAdminTenantsInner() {
     }
 
     return Array.from(map.values());
-  }, [availableTenants, remoteTenants, tenantAssignments, plans, statusOverrides, industryOverrides]);
+  }, [availableTenants, remoteTenants, remoteLoaded, tokens?.accessToken, tenantAssignments, plans, statusOverrides, industryOverrides]);
 
   const selectedTenant = useMemo(
     () => tenants.find((t) => t.id === selectedTenantId) || null,
@@ -571,12 +604,20 @@ function SuperAdminTenantsInner() {
     return matchesSearch && matchesIndustry && matchesStatus;
   });
 
-  const handleToggleStatus = (tenantId: string) => {
+  const handleToggleStatus = async (tenantId: string) => {
     const current = tenants.find((t) => t.id === tenantId);
     if (!current) return;
     const nextStatus =
       current.status === TenantStatus.ACTIVE ? TenantStatus.SUSPENDED : TenantStatus.ACTIVE;
     setStatusOverrides((prev) => ({ ...prev, [tenantId]: nextStatus }));
+    if (isLiveSuperAdminToken(tokens?.accessToken)) {
+      try {
+        await apiClient.patch(`/super-admin/tenants/${tenantId}/status`, { status: nextStatus });
+        fetchRemoteTenants();
+      } catch {
+        setStatusOverrides((prev) => ({ ...prev, [tenantId]: current.status }));
+      }
+    }
   };
 
   const handleExecuteMigration = () => {
@@ -1525,6 +1566,7 @@ function SuperAdminTenantsInner() {
           onCreated={(tenant) => {
             setShowCreateCompanyModal(false);
             setCreatedCompanyBanner(`Company "${tenant.name}" created and provisioned successfully.`);
+            fetchRemoteTenants();
             setTimeout(() => setCreatedCompanyBanner(null), 6000);
             if (queryCreate === '1') {
               router.replace('/super-admin/tenants');

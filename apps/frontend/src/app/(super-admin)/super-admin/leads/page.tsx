@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { io } from 'socket.io-client';
 import {
   Activity,
   BarChart3,
@@ -29,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '@/lib/api-client';
+import { connectSuperAdminSocket, getSuperAdminApiOrigin } from '@/lib/super-admin-socket';
 import { useAuthStore } from '@/store/auth-store';
 
 interface LeadNote {
@@ -89,25 +89,6 @@ const PRIORITY_STYLES: Record<string, string> = {
   COLD: 'bg-slate-100 text-slate-600 border-slate-200',
 };
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
-
-function getApiOrigin(): string {
-  try {
-    const parsed = new URL(API_BASE_URL);
-    if (
-      typeof window !== 'undefined' &&
-      parsed.hostname === 'localhost' &&
-      window.location.hostname !== 'localhost' &&
-      window.location.hostname !== '127.0.0.1'
-    ) {
-      return 'https://api.barinatech.online';
-    }
-    return parsed.origin;
-  } catch {
-    return 'https://api.barinatech.online';
-  }
-}
-
 export default function SuperAdminLeadsPage() {
   const { tokens } = useAuthStore();
 
@@ -149,7 +130,7 @@ export default function SuperAdminLeadsPage() {
     projectScope: '',
   });
 
-  const apiOrigin = useMemo(() => getApiOrigin(), []);
+  const apiOrigin = useMemo(() => getSuperAdminApiOrigin(), []);
   const widgetUrl = `${apiOrigin}/api/v1/leads/public/widget.js`;
   const captureUrl = `${apiOrigin}/api/v1/leads/public/capture`;
 
@@ -188,14 +169,8 @@ export default function SuperAdminLeadsPage() {
 
   // Real-time Socket.IO stream for instant lead notifications
   useEffect(() => {
-    const accessToken = tokens?.accessToken;
-    if (!accessToken || accessToken.split('.').length !== 3) return;
-
-    const socket = io(apiOrigin, {
-      path: '/socket.io',
-      auth: { token: accessToken },
-      transports: ['websocket', 'polling'],
-    });
+    const socket = connectSuperAdminSocket(tokens?.accessToken);
+    if (!socket) return;
 
     socket.on('connect', () => setSocketConnected(true));
     socket.on('disconnect', () => setSocketConnected(false));
@@ -228,7 +203,7 @@ export default function SuperAdminLeadsPage() {
     return () => {
       socket.disconnect();
     };
-  }, [apiOrigin, tokens?.accessToken]);
+  }, [tokens?.accessToken]);
 
   const handleUpdateLead = async (leadId: string, patch: Partial<PlatformLead>) => {
     setSavingPatch(true);

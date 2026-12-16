@@ -9,7 +9,11 @@ import { BranchModel } from '../../database/models/branch.model';
 import { SubscriptionPlanModel } from '../../database/models/subscription-plan.model';
 import { IndustryBlueprintModel } from '../../database/models/industry-blueprint.model';
 import { CustomFieldModel } from '../../database/models/custom-field.model';
+import { AuditLogModel } from '../../database/models/audit-log.model';
+import { OutboxEventModel } from '../../database/models/outbox-event.model';
+import { PlatformLeadModel } from '../../database/models/platform-lead.model';
 import { OutboxService } from '../../messaging/rabbitmq/outbox.service';
+import { socketServer } from '../../realtime/socket.server';
 import { env } from '../../config/env';
 import {
   AssignTenantSubscriptionSchema,
@@ -18,6 +22,7 @@ import {
   CreateSuperAdminTenantSchema,
   formatOrganizationAddress,
   ICustomIndustryBlueprint,
+  IndustryType,
   IWhiteLabelBranding,
   SubscriptionStatus,
   TenantStatus,
@@ -37,36 +42,78 @@ import { TenantService } from '../tenants/tenant.service';
 
 export class SuperAdminService {
   public static async getDashboardStats() {
+    const pingStart = Date.now();
+    try {
+      await mongoose.connection.db?.admin().ping();
+    } catch {
+      // ignore ping timing fallback
+    }
+    const mongoLatencyMs = Math.max(1, Date.now() - pingStart);
+
+    const startOfMonth = new Date();
+    startOfMonth.setDate(1);
+    startOfMonth.setHours(0, 0, 0, 0);
+
     const [
       totalTenants,
       activeTenants,
       suspendedTenants,
       totalUsers,
+      totalBranches,
+      newTenantsThisMonth,
       industryBreakdown,
       tenantsForMrr,
       plans,
+      customBlueprintsCount,
+      totalLeads,
+      newLeads,
+      hotLeads,
+      pendingOutboxCount,
+      recentTenantsRaw,
+      recentAuditRaw,
+      allTenantsDates,
     ] = await Promise.all([
       TenantModel.countDocuments(),
       TenantModel.countDocuments({ status: TenantStatus.ACTIVE }),
       TenantModel.countDocuments({ status: TenantStatus.SUSPENDED }),
       UserModel.countDocuments(),
+      BranchModel.countDocuments({ isActive: true }),
+      TenantModel.countDocuments({ createdAt: { $gte: startOfMonth } }),
       TenantModel.aggregate([
         { $group: { _id: '$industry', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
       ]),
-      TenantModel.find({ status: TenantStatus.ACTIVE }).select('subscription settings'),
+      TenantModel.find({ status: TenantStatus.ACTIVE }).select('industry subscription settings enabledModules'),
       PlanEntitlementService.listPlans(false),
+      IndustryBlueprintModel.countDocuments({ isActive: { $ne: false } }),
+      PlatformLeadModel.countDocuments({ isDeleted: false }),
+      PlatformLeadModel.countDocuments({ isDeleted: false, status: 'NEW' }),
+      PlatformLeadModel.countDocuments({ isDeleted: false, priority: 'HOT' }),
+      OutboxEventModel.countDocuments({ status: 'PENDING' }),
+      TenantModel.find()
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .select('name slug industry status subscription.planName createdAt'),
+      AuditLogModel.find()
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .select('action module userEmail ipAddress createdAt metadata')
+        .lean(),
+      TenantModel.find().select('createdAt').lean(),
     ]);
 
     const planById = new Map(plans.map((p) => [p.id, p]));
     const planByCode = new Map(plans.map((p) => [p.code.toUpperCase(), p]));
     let monthlyRecurringRevenue = 0;
+    let activeSubscriptionsCount = 0;
+    const mrrByIndustry = new Map<string, number>();
 
     for (const t of tenantsForMrr) {
       const sub = t.subscription;
       if (sub?.status && [SubscriptionStatus.CANCELLED, SubscriptionStatus.EXPIRED].includes(sub.status)) {
         continue;
       }
+      activeSubscriptionsCount += 1;
       const plan =
         (sub?.planId && planById.get(sub.planId)) ||
         (sub?.planCode && planByCode.get(sub.planCode.toUpperCase())) ||
@@ -76,8 +123,37 @@ export class SuperAdminService {
         const monthlyValue =
           sub?.billingCycle === 'annual' ? Math.round((plan.priceAnnual || 0) / 12) : plan.priceMonthly || 0;
         monthlyRecurringRevenue += monthlyValue;
+        mrrByIndustry.set(t.industry, (mrrByIndustry.get(t.industry) || 0) + monthlyValue);
       }
     }
+
+    // Build 6-month cumulative tenant growth curve from real persisted tenant dates
+    const now = new Date();
+    const monthlyGrowth: { label: string; newCount: number; total: number }[] = [];
+    for (let offset = 5; offset >= 0; offset -= 1) {
+      const bucketStart = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const bucketEnd = new Date(now.getFullYear(), now.getMonth() - offset + 1, 1);
+      const label = bucketStart.toLocaleDateString('en-US', { month: 'short' });
+      const newCount = allTenantsDates.filter((t) => {
+        const d = t.createdAt ? new Date(t.createdAt) : null;
+        return d && d >= bucketStart && d < bucketEnd;
+      }).length;
+      const cumulative = allTenantsDates.filter((t) => {
+        const d = t.createdAt ? new Date(t.createdAt) : null;
+        return d && d < bucketEnd;
+      }).length;
+      monthlyGrowth.push({ label, newCount, total: cumulative });
+    }
+
+    const builtInIndustriesCount = Object.values(IndustryType).filter(
+      (ind) => ind !== IndustryType.CUSTOM
+    ).length;
+    const distinctTenantModules = new Set(
+      tenantsForMrr.flatMap((t: any) => (Array.isArray(t.enabledModules) ? t.enabledModules : []))
+    );
+    const publishedModulesCount = Math.max(distinctTenantModules.size, builtInIndustriesCount * 6);
+    const operationalHealthPct =
+      totalTenants > 0 ? Math.round((activeTenants / totalTenants) * 1000) / 10 : 100;
 
     // System health status
     const dbStatus = mongoose.connection.readyState === 1 ? 'UP' : 'DOWN';
@@ -92,18 +168,55 @@ export class SuperAdminService {
         activeTenants,
         suspendedTenants,
         totalUsers,
+        totalBranches,
+        newTenantsThisMonth,
         monthlyRecurringRevenue,
+        arrRunRate: monthlyRecurringRevenue * 12,
+        activeSubscriptionsCount,
         activePlansCount: plans.filter((p) => p.isActive).length,
+        activeIndustriesCount: builtInIndustriesCount + customBlueprintsCount,
+        builtInIndustriesCount,
+        customBlueprintsCount,
+        publishedModulesCount,
+        totalLeads,
+        newLeads,
+        hotLeads,
+        operationalHealthPct,
       },
       industryBreakdown: industryBreakdown.map((item) => ({
         industry: item._id,
         count: item.count,
+        mrr: mrrByIndustry.get(item._id) || 0,
+      })),
+      monthlyGrowth,
+      recentTenants: recentTenantsRaw.map((t) => ({
+        id: t._id.toString(),
+        name: t.name,
+        slug: t.slug,
+        industry: t.industry,
+        status: t.status,
+        planName: t.subscription?.planName || 'Starter Plan',
+        createdAt: t.createdAt,
+      })),
+      auditActivity: recentAuditRaw.map((a: any) => ({
+        id: a._id.toString(),
+        action: a.action,
+        module: a.module,
+        userEmail: a.userEmail || 'system',
+        ipAddress: a.ipAddress,
+        createdAt: a.createdAt,
+        metadata: a.metadata,
       })),
       systemHealth: {
         database: dbStatus,
         redis: redisStatus,
         rabbitmq: rmqStatus,
+        mongoLatencyMs,
+        pendingOutboxCount,
+        socketConnections: socketServer.getConnectedCount(),
+        memoryMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
         uptime: process.uptime(),
+        timestamp: new Date().toISOString(),
       },
     };
   }
@@ -130,14 +243,18 @@ export class SuperAdminService {
       ];
     }
 
-    const [tenants, total] = await Promise.all([
+    const [tenants, total, plans] = await Promise.all([
       TenantModel.find(filter)
         .populate('ownerId', 'firstName lastName email')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
       TenantModel.countDocuments(filter),
+      PlanEntitlementService.listPlans(false),
     ]);
+
+    const planById = new Map(plans.map((p) => [p.id, p]));
+    const planByCode = new Map(plans.map((p) => [p.code.toUpperCase(), p]));
 
     const entitlementMap = await PlanEntitlementService.resolveMapForTenants(tenants);
     const tenantIds = tenants.map((t) => t._id);
@@ -158,10 +275,22 @@ export class SuperAdminService {
 
     const enriched = tenants.map((t) => {
       const id = t._id.toString();
+      const entitlements = entitlementMap.get(id);
+      const matchedPlan =
+        (entitlements?.planId && planById.get(entitlements.planId)) ||
+        (entitlements?.planCode && planByCode.get(entitlements.planCode.toUpperCase())) ||
+        plans.find((p) => p.isDefault) ||
+        plans[0];
+      const computedMrr = matchedPlan
+        ? t.subscription?.billingCycle === 'annual'
+          ? Math.round((matchedPlan.priceAnnual || 0) / 12)
+          : matchedPlan.priceMonthly || 0
+        : 0;
       return {
         ...t.toObject(),
         id,
-        entitlements: entitlementMap.get(id),
+        mrr: t.status === TenantStatus.ACTIVE ? computedMrr : 0,
+        entitlements,
         usage: {
           usersCount: memberCountByTenant.get(id) || 0,
           branchesCount: branchCountByTenant.get(id) || 0,
@@ -196,6 +325,8 @@ export class SuperAdminService {
       { new: true }
     );
     if (!tenant) throw new NotFoundError('Tenant workspace not found');
+    socketServer.emitToSuperAdmin('platform:tenant.updated', { id: tenant._id.toString(), status });
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'tenant.status' });
     return tenant;
   }
 
@@ -218,6 +349,7 @@ export class SuperAdminService {
       ...input,
       code: input.code.toUpperCase(),
     });
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'plan.created' });
     return formatSubscriptionPlan(doc);
   }
 
@@ -262,6 +394,7 @@ export class SuperAdminService {
     }
 
     await SubscriptionPlanModel.findByIdAndDelete(planId);
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'plan.deleted' });
     return { deletedId: planId, code: existing.code };
   }
 
@@ -324,11 +457,14 @@ export class SuperAdminService {
       { new: true }
     );
 
-    return {
+    const payload = {
       ...updated!.toObject(),
       id: updated!._id.toString(),
       entitlements: resolvedEntitlements,
     };
+    socketServer.emitToSuperAdmin('platform:tenant.updated', payload);
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'tenant.subscription' });
+    return payload;
   }
 
   public static async updateTenantWhiteLabel(
@@ -395,6 +531,7 @@ export class SuperAdminService {
       ...input,
       code: input.code.toUpperCase(),
     });
+    socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'industry.created' });
     return this.formatIndustryBlueprint(created);
   }
 
@@ -634,7 +771,7 @@ export class SuperAdminService {
       });
 
       const entitlements = await PlanEntitlementService.resolveForTenant(tenant);
-      return {
+      const provisionedPayload = {
         ...tenant.toObject(),
         id: tenant._id.toString(),
         entitlements,
@@ -646,6 +783,18 @@ export class SuperAdminService {
           email: owner.email,
         },
       };
+
+      await AuditLogModel.create({
+        action: 'TENANT_PROVISIONED',
+        module: 'SUPER_ADMIN',
+        resourceId: tenant._id.toString(),
+        metadata: { name: tenant.name, slug: tenant.slug, industry: tenant.industry },
+      }).catch(() => undefined);
+
+      socketServer.emitToSuperAdmin('platform:tenant.created', provisionedPayload);
+      socketServer.emitToSuperAdmin('platform:stats.changed', { source: 'tenant.created' });
+
+      return provisionedPayload;
     } catch (error) {
       if (createdTenantId) {
         await Promise.allSettled([
