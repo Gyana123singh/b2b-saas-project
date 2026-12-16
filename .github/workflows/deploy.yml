@@ -138,11 +138,18 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
         run: |
-          scp -i ~/.ssh/deploy_key -P "$VPS_PORT" -o StrictHostKeyChecking=no \
-            /tmp/barina-saas-ci.tar.gz scripts/ci/vps-deploy-saas.sh \
-            "$VPS_USER@$VPS_HOST:/tmp/"
-          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o StrictHostKeyChecking=no \
-            "$VPS_USER@$VPS_HOST" "sed -i 's/\r$//' /tmp/vps-deploy-saas.sh && bash /tmp/vps-deploy-saas.sh"
+          for attempt in 1 2 3; do
+            if scp -i ~/.ssh/deploy_key -P "$VPS_PORT" -o ConnectTimeout=25 -o StrictHostKeyChecking=no \
+              /tmp/barina-saas-ci.tar.gz scripts/ci/vps-deploy-saas.sh \
+              "$VPS_USER@$VPS_HOST:/tmp/" && \
+              ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o ConnectTimeout=25 -o ServerAliveInterval=15 -o StrictHostKeyChecking=no \
+              "$VPS_USER@$VPS_HOST" "sed -i 's/\r$//' /tmp/vps-deploy-saas.sh && bash /tmp/vps-deploy-saas.sh"; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Smoke check public HTTPS endpoints
         run: |
@@ -217,11 +224,18 @@ jobs:
           VPS_USER: ${{ secrets.VPS_USER }}
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
         run: |
-          scp -i ~/.ssh/deploy_key -P "$VPS_PORT" -o StrictHostKeyChecking=no \
-            /tmp/barina-landing-ci.tar.gz scripts/ci/vps-deploy-landing.sh \
-            "$VPS_USER@$VPS_HOST:/tmp/"
-          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o StrictHostKeyChecking=no \
-            "$VPS_USER@$VPS_HOST" "sed -i 's/\r$//' /tmp/vps-deploy-landing.sh && bash /tmp/vps-deploy-landing.sh"
+          for attempt in 1 2 3; do
+            if scp -i ~/.ssh/deploy_key -P "$VPS_PORT" -o ConnectTimeout=25 -o StrictHostKeyChecking=no \
+              /tmp/barina-landing-ci.tar.gz scripts/ci/vps-deploy-landing.sh \
+              "$VPS_USER@$VPS_HOST:/tmp/" && \
+              ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" -o ConnectTimeout=25 -o ServerAliveInterval=15 -o StrictHostKeyChecking=no \
+              "$VPS_USER@$VPS_HOST" "sed -i 's/\r$//' /tmp/vps-deploy-landing.sh && bash /tmp/vps-deploy-landing.sh"; then
+              exit 0
+            fi
+            echo "Attempt $attempt failed; retrying in 5s..."
+            sleep 5
+          done
+          exit 1
 
       - name: Smoke check barinatech.online
         run: curl -fsS https://barinatech.online/ >/dev/null

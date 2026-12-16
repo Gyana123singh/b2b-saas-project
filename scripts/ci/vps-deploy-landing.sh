@@ -10,7 +10,12 @@ cd "$LANDING_DIR"
 # Extract pre-built Next.js bundle while preserving VPS environment files
 tar -xzf "$ARCHIVE" -C "$LANDING_DIR"
 
-pnpm install --frozen-lockfile || pnpm install --no-frozen-lockfile
+# If node_modules was previously created by npm, recreate cleanly with pnpm without interactive prompt
+if [ -d node_modules ] && [ ! -f node_modules/.modules.yaml ]; then
+  rm -rf node_modules package-lock.json
+fi
+
+CI=true pnpm install --ignore-workspace --frozen-lockfile || CI=true pnpm install --ignore-workspace --no-frozen-lockfile
 
 # Restart ONLY BarinaTech marketing site
 pm2 restart barinatech-landing --update-env
